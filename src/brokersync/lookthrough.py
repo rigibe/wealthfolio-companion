@@ -145,6 +145,7 @@ HOSTS = ("www.ishares.com", "www.blackrock.com", "etf.dws.com", "www.ssga.com", 
          "fundcentres.lgim.com", "fundcentres.landg.com", "hanetf.com", "www.finanzfluss.de")
 BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
 MAX_BYTES = 20 * 1024 * 1024
+ISHARES_MAX_BYTES = 50 * 1024 * 1024  # large bond funds publish much larger SpreadsheetML documents
 MAX_COLUMN = 16384  # Excel's last column, XFD
 REFRESH_DAYS = 0.75  # daily: the timer runs once a day, so the next day's run must find a list due
 NONE_DAYS = 30  # an ISIN no source knows is asked again after this
@@ -314,7 +315,7 @@ def xlsx_rows(data: bytes) -> list[list[str]]:
 SS = "{urn:schemas-microsoft-com:office:spreadsheet}"
 
 
-def workbook_rows(data: bytes, sheet: str) -> list[list[str]]:
+def workbook_rows(data: bytes, sheet: str, *alternatives: str) -> list[list[str]]:
     """One sheet of an Excel 2003 XML workbook (SpreadsheetML) as rows of text."""
     text = _text(data)
     text = re.sub(r"&(?!#?\w+;)", "&amp;", text)  # a bare & in a fund's name would end the parse
@@ -322,7 +323,7 @@ def workbook_rows(data: bytes, sheet: str) -> list[list[str]]:
         root = ElementTree.fromstring(text)  # noqa: S314 - no entities resolved (see xlsx_rows)
     except ElementTree.ParseError as e:
         raise SourceError(N_("Keine lesbare Excel-Datei.")) from e
-    table = next((w for w in root.iter(f"{SS}Worksheet") if w.get(f"{SS}Name") == sheet), None)
+    table = next((w for w in root.iter(f"{SS}Worksheet") if w.get(f"{SS}Name") in (sheet, *alternatives)), None)
     if table is None:
         raise SourceError(N_("Die Datei enthält keine Positionen."))
     rows = []
@@ -573,9 +574,11 @@ class Sources:
     def close(self) -> None:
         self._http.close()
 
-    def _get(self, url: str, source: str, body: dict | None = None, headers: dict | None = None) -> bytes | None:
+    def _get(self, url: str, source: str, body: dict | None = None, headers: dict | None = None,
+             *, max_bytes: int | None = None) -> bytes | None:
         """The body, or None for 404; read no more than ``MAX_BYTES``. Requests are spaced by ``PAUSE``; after a
         429 none is sent this pass."""
+        limit = MAX_BYTES if max_bytes is None else max_bytes
         if self.limited:
             raise SourceError(self.limited)
         time.sleep(max(0.0, self._sent + PAUSE - time.monotonic()))
@@ -593,25 +596,33 @@ class Sources:
                 data = bytearray()  # not bytes +=: that copies the whole buffer for every chunk
                 for chunk in r.iter_bytes():
                     data += chunk
-                    if len(data) > MAX_BYTES:
-                        raise SourceError(f"{source}: Antwort größer als {MAX_BYTES // 1024 // 1024} MB")
+                    if len(data) > limit:
+                        raise SourceError(f"{source}: Antwort größer als {limit // 1024 // 1024} MB")
                 return bytes(data)
         except httpx.HTTPError as e:
             raise SourceError(f"{source} ist nicht erreichbar ({type(e).__name__}).") from e
 
     def ishares(self, product: str, slug: str) -> tuple[Constituent, ...]:
         """The holdings of iShares product ``product`` (its number; ``slug`` is not needed any more)."""
-        data = self._get(ISHARES_DOC.format(id=product), "iShares") or b""
+        data = self._get(ISHARES_DOC.format(id=product), "iShares", max_bytes=ISHARES_MAX_BYTES) or b""
         workbook = b"Workbook" in data[:4096]
         if not workbook and data.lstrip()[:1] in (b"", b"<"):  # nothing, or an HTML page: no such product
             raise SourceError(f"iShares: keine Positionsliste zu Produkt {product}.")
         try:
-            rows = parse(_rows_to_csv(workbook_rows(data, "Holdings"))) if workbook else parse(data)
+            if workbook:
+                sheet = workbook_rows(data, "Holdings", "Positionen")
+                # Bond funds place a "Top Issuers" table before the actual holdings table.
+                start = next((i for i, row in enumerate(sheet) if "emittententicker" in
+                              [value.strip().lower() for value in row]), 0)
+                rows = parse(_rows_to_csv(sheet[start:]))
+            else:
+                rows = parse(data)
             lines = _usable(rows, "iShares")
         except ValueError as e:
             raise SourceError(f"iShares: {e}") from e
         try:  # the holdings name no country; broad funds break their countries down on a sheet of their own
-            self.regions = locations(workbook_rows(data, "Exposure Breakdowns")) if workbook else []
+            self.regions = (locations(workbook_rows(data, "Exposure Breakdowns", "Portfolioallokation"))
+                            if workbook else [])
         except SourceError:
             self.regions = []
         return lines

@@ -1,0 +1,17 @@
+{
+  "name": "Wealthfolio Companion development",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "remoteUser": "developer",
+  "postCreateCommand": "pip install --no-deps --no-build-isolation -e . && pip check",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "charliermarsh.ruff"],
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/companion-dev/bin/python"
+      }
+    }
+  }
+}
