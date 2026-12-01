@@ -223,6 +223,7 @@ def test_only_the_sources_are_asked_and_answers_are_capped(monkeypatch):
     with pytest.raises(SourceError, match="nicht erreichbar"):
         fetch(s, "IE00B4L5Y983")
     monkeypatch.setattr(lookthrough, "MAX_BYTES", 100)
+    monkeypatch.setattr(lookthrough, "ISHARES_MAX_BYTES", 100)
     s = sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     with pytest.raises(SourceError, match="größer"):
         fetch(s, "IE00B4L5Y983")
@@ -616,6 +617,30 @@ def test_the_product_pages_download_is_read_from_its_holdings_sheet():
     page = b"<!doctype html><html><title>iShares</title></html>"
     with pytest.raises(SourceError, match="keine Positionsliste zu Produkt 1"):
         Sources(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=page))).ishares("1", "x")
+
+
+def test_ishares_german_workbook_and_large_download(monkeypatch):
+    german = workbook().replace(b'ss:Name="Holdings"', b'ss:Name="Positionen"')
+    monkeypatch.setattr(lookthrough, "MAX_BYTES", len(german) - 1)
+    monkeypatch.setattr(lookthrough, "ISHARES_MAX_BYTES", len(german), raising=False)
+    s = Sources(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=german)))
+    lines = s.ishares("264659", "holdings")
+    assert len(lines) == 5 and lines[0].weight == D("0.245")
+    with pytest.raises(SourceError, match="größer"):
+        s._get(lookthrough.ISHARES_DOC.format(id="264659"), "other")
+    monkeypatch.setattr(lookthrough, "ISHARES_MAX_BYTES", len(german) - 1)
+    with pytest.raises(SourceError, match="größer"):
+        s.ishares("264659", "holdings")
+
+
+def test_ishares_bond_workbook_uses_holdings_not_top_issuers():
+    data = workbook().replace(b'ss:Name="Holdings"', b'ss:Name="Positionen"')
+    summary = (f'<ss:Row>{cell("Emittent")}{cell("Gewichtung (%)")}</ss:Row>'
+               + ''.join(f'<ss:Row>{cell("Issuer " + str(i))}{cell("20")}</ss:Row>' for i in range(5)))
+    data = data.replace(b'<ss:Worksheet ss:Name="Positionen"><ss:Table>',
+                        b'<ss:Worksheet ss:Name="Positionen"><ss:Table>' + summary.encode())
+    lines = Sources(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=data))).ishares("1", "x")
+    assert len(lines) == 5 and lines[0].name == "NVIDIA"
 
 
 def test_the_country_fund_finders_are_asked_in_turn_and_the_number_may_be_only_the_key():

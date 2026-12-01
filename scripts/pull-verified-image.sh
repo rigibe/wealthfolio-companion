@@ -10,7 +10,7 @@
 # Needs cosign 3 (README: "Verified image") and curl. Repository, identity and issuer are fixed on purpose.
 set -euo pipefail
 
-REPO=waldonso2/wealthfolio-companion
+REPO=rigibe/wealthfolio-companion
 IMAGE="ghcr.io/$REPO"
 IDENTITY="https://github.com/$REPO/.github/workflows/release.yml@refs/heads/main"
 ISSUER=https://token.actions.githubusercontent.com
