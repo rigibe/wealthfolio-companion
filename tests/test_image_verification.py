@@ -9,8 +9,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "pull-verified-image.sh"
 DIGEST = "sha256:" + "ab12" * 16  # fabricated
-REF = f"ghcr.io/waldonso2/wealthfolio-companion@{DIGEST}"
-IDENTITY = "https://github.com/waldonso2/wealthfolio-companion/.github/workflows/release.yml@refs/heads/main"
+REF = f"ghcr.io/rigibe/wealthfolio-companion@{DIGEST}"
+IDENTITY = "https://github.com/rigibe/wealthfolio-companion/.github/workflows/release.yml@refs/heads/main"
 ISSUER = "https://token.actions.githubusercontent.com"
 
 CURL = """#!/bin/bash
@@ -30,11 +30,11 @@ echo "cosign $*" >>"$LOG"
 [ "$1" = version ] && {{ echo "GitVersion:    ${{COSIGN_VERSION:-v3.0.6}}"; exit 0; }}
 args=" $* "
 for want in "--certificate-identity {IDENTITY} " "--certificate-oidc-issuer {ISSUER} " \\
-            "--certificate-github-workflow-repository waldonso2/wealthfolio-companion " \\
+            "--certificate-github-workflow-repository rigibe/wealthfolio-companion " \\
             "--certificate-github-workflow-ref refs/heads/main " "--certificate-github-workflow-trigger push "; do
   [[ "$args" == *" $want"* ]] || {{ echo "Error: no matching CertificateIdentity" >&2; exit 1; }}
 done
-[[ "$args" == *" ghcr.io/waldonso2/wealthfolio-companion@$DIGEST "* ]] || {{ echo "Error: wrong ref" >&2; exit 1; }}
+[[ "$args" == *" ghcr.io/rigibe/wealthfolio-companion@$DIGEST "* ]] || {{ echo "Error: wrong ref" >&2; exit 1; }}
 case "$1" in
   verify) [ "${{MISSING:-}}" = signature ] && {{ echo "Error: no signatures found" >&2; exit 1; }} ;;
   verify-attestation) [[ "$args" == *" --type slsaprovenance1 "* ]] || exit 1

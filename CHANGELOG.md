@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0b19
+
+- Fix iShares holdings downloads for German-language workbooks and larger bond funds.
+- Add a Linux development container and make FinTS contract fixtures independent of the current date.
+
 ## 0.1.0b18
 
 - **"Fetch all" fetches every broker that has saved credentials.** "Fetch automatically" only concerns the schedule; a broker with it switched off was skipped by the button, which ended in "No broker to fetch".
