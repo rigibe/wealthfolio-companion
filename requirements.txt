@@ -474,7 +474,7 @@ httpcore==1.0.9 \
 httpx==0.28.1 \
     --hash=sha256:75e98c5f16b0f35b567856f597f06ff2270a374470a5c2392242528e3e3e42fc \
     --hash=sha256:d909fcccc110f8c7faf814ca82a9a4d816bc5a6dbfea25d6591d6985b8ba59ad
-    # via wealthfolio-companion (pyproject.toml)
+    # via ucits-etf-issuer-holdings, wealthfolio-companion (pyproject.toml)
 humanfriendly==10.0 \
     --hash=sha256:1697e1a8a8f550fd43c2865cd84542fc175a61dcb779b6fee18cf6b6ccba1477 \
     --hash=sha256:6b0b831ce8f15f7300721aa49829fc4e83921a9a301cc7f606be6686a2288ddc
@@ -1179,6 +1179,10 @@ typing-inspection==0.4.5 \
     --hash=sha256:7f16c411e7930dc79596d42ab44672a3fe5f60eb34b781a1647e7872363120c7 \
     --hash=sha256:bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39
     # via fastapi, pydantic
+ucits-etf-issuer-holdings==0.1.3 \
+    --hash=sha256:341259dd6b9a174e7fbdb8a3abd6b526c1df4d0ade8fed9dfb0a0ede6039260a \
+    --hash=sha256:f87d2001f57d41ee9e006b0637d31cd129a08079fe5a6beeaded350792db102b
+    # via wealthfolio-companion (pyproject.toml)
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63

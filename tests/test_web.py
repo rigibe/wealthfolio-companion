@@ -28,7 +28,7 @@ def make(tmp_path):
 def csrf(client, path):
     r = client.get(path)
     m = re.search(r'name="csrf" value="([^"]+)"', r.text)
-    assert m, f"no csrf on {path}"
+    assert m, f"no csrf on {path}: status={r.status_code} final={r.url.path} redirects={[x.status_code for x in r.history]}"
     return m.group(1)
 
 

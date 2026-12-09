@@ -1348,7 +1348,10 @@ EN: dict[str, str] = {
         "Not in the table because their holdings list is still missing: {names}."),
     ("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung "
      "er liefert."): ("Synthetic ETF (swap): the list is the fund's basket of securities, not the index whose "
-                     "performance it delivers."),
+                      "performance it delivers."),
+    ("Diese Liste enthält die Positionen des Fonds. Bei synthetischen ETFs kann sie den Wertpapierkorb statt des "
+     "abgebildeten Index zeigen."): ("This list contains the fund's holdings. For synthetic ETFs it may show the "
+                                      "substitute basket rather than the tracked index."),
     "Kein iShares-ETF in Wealthfolio gefunden.": "No iShares ETF found in Wealthfolio.",
     "Die Positionen werden beim Öffnen der Seite aus Wealthfolio gelesen, höchstens alle 10 Minuten.":
         "The positions are read from Wealthfolio when the page opens, at most every 10 minutes.",
