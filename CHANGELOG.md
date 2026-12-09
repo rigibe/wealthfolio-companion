@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0b20
+
+- Add issuer holdings fallback for UCITS ETFs using ucits-etf-issuer-holdings.
+
 ## 0.1.0b19
 
 - Fix iShares holdings downloads for German-language workbooks and larger bond funds.

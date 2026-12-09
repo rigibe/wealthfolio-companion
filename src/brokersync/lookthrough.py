@@ -140,7 +140,8 @@ def parse(data: bytes) -> tuple[Constituent, ...]:
 
 
 # ── fetching ─────────────────────────────────────────────────────────────────
-HOSTS = ("www.ishares.com", "www.blackrock.com", "etf.dws.com", "www.ssga.com", "www.amundietf.de",
+HOSTS = ("www.ishares.com", "www.blackrock.com", "etf.dws.com", "etf.deutsche-am.com", "www.ssga.com",
+         "www.amundietf.de", "www.de.vanguard",
          "dng-api.invesco.com", "www.vanguard.co.uk", "www.vaneck.com", "europe.ark-funds.com",
          "fundcentres.lgim.com", "fundcentres.landg.com", "hanetf.com", "www.finanzfluss.de")
 BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
@@ -839,6 +840,23 @@ class Sources:
         return None
 
 
+def _ucits(sources: Sources, isin: str, by: str) -> tuple[Constituent, ...] | None:
+    from ucits_etf_issuer_holdings import FundNotFound
+
+    from .ucits_source import SafeTransport, holdings
+
+    transport = SafeTransport(sources)
+    try:
+        lines = holdings(isin, by.lower(), transport=transport)
+    except FundNotFound:
+        if transport.error:
+            raise transport.error from None
+        return None
+    if by in {"Amundi", "Invesco"}:
+        sources.note = "fund_holdings"
+    return lines
+
+
 def fetch(sources: Sources, isin: str, page: str = "", *, product: tuple[str, str] | None = None,
           search: bool = True, by: str = "") -> tuple[tuple[Constituent, ...], str]:
     """The holdings of the fund with ``isin`` (or at the iShares product ``page``, or the ``product`` found before)
@@ -851,12 +869,17 @@ def fetch(sources: Sources, isin: str, page: str = "", *, product: tuple[str, st
     if by in FETCHERS and isin and not page and not product:
         if lines := getattr(sources, FETCHERS[by])(isin):
             return lines, by
+        if (by in {"Xtrackers", "SPDR", "Vanguard", "Amundi", "Invesco"} and valid_isin(isin)
+                and (lines := _ucits(sources, isin, by))):
+            return lines, by
         raise NoSource(isin)
     product = product or (ishares_page(page) if page else
                           sources.ishares_product(isin, search=search) if isin else None)
     sources.last = product
     if product:
         return sources.ishares(*product), "iShares"
+    if by == "iShares" and not page and valid_isin(isin) and (lines := _ucits(sources, isin, by)):
+        return lines, by
     raise NoSource(isin)
 
 

@@ -28,7 +28,10 @@ def make(tmp_path):
 def csrf(client, path):
     r = client.get(path)
     m = re.search(r'name="csrf" value="([^"]+)"', r.text)
-    assert m, f"no csrf on {path}"
+    assert m, (
+        f"no csrf on {path}: status={r.status_code} final={r.url.path} "
+        f"redirects={[x.status_code for x in r.history]}"
+    )
     return m.group(1)
 
 
@@ -425,7 +428,9 @@ def test_the_error_pages_back_link_stays_on_this_site(tmp_path):
     for referer, back in (("//evil.example/x", "/"), ("/\\evil.example", "/"), ("https://evil.example/", "/"),
                           ("http://sync.local:8090/brokers", "/brokers"), ("/security", "/security")):
         r = client.post("/run", data={"csrf": "forged"}, headers={"referer": referer})
-        assert r.status_code == 400 and f'href="{back}"' in r.text, referer
+        assert r.status_code == 400 and f'href="{back}"' in r.text, (
+            referer, r.url.path, [x.status_code for x in r.history]
+        )
 
 
 def test_a_second_login_step_of_the_same_broker_at_once_is_refused(tmp_path):
