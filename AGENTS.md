@@ -40,7 +40,7 @@ Before changing an area, read **every applicable** reference below; they contain
 
 ## Checks
 
-Use the locked dependencies described in `requirements.txt` and `requirements-dev.txt`. Run the relevant tests and, for code changes, these project gates:
+Use the [devcontainer](.devcontainer/README.md) for checks when available; it has the locked dependencies described in `requirements.txt` and `requirements-dev.txt`. Run the relevant tests and, for code changes, these project gates:
 
 ```bash
 pytest -q
