@@ -28,12 +28,11 @@
 {% endfor %}{% endmacro %}
 <div class="card">
   <h1>{{ _("X-Ray") }}</h1>
-  <p>{{ _("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard, VanEck, ARK).") }}</p>
+  <p>{{ _("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard).") }}</p>
   {% if positions %}<p>{{ _("{funds} ETFs durchleuchtet · {open} ohne Positionsliste · {singles} Einzelwerte", funds=fund_list | length, open=pending | length, singles=singles) }}</p>{% endif %}
   {% if pending %}<p class="muted">{{ _("Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.", names=pending | map(attribute="name") | join(", ")) }}</p>{% endif %}
   {% if last.at %}<p class="muted">{{ _("Letzter Abruf {when}: {fetched} Positionslisten geholt, {failed} fehlgeschlagen.", when=last.at | local, fetched=last.fetched or 0, failed=last.failed or 0) }}</p>{% endif %}
   {% if last.error %}<p class="error" role="alert">{{ _("Der Abruf ist abgebrochen: {error}", error=last.error | redact) }}</p>{% endif %}
-  {% if last.finder %}<p class="muted">{{ _("iShares nennt zu einer ISIN gerade keine Produktnummer ({error}). Trag bei einem ETF ohne Liste einmal seine Produktseite unter „Einstellungen dieses ETFs“ ein - danach holt der Dienst seine Liste selbst.", error=last.finder | redact) }}</p>{% endif %}
   <form method="post" action="/lookthrough/fetch" class="actions">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if progress %}<p class="grow" aria-live="polite"><progress max="{{ progress.m }}" value="{{ progress.n }}" aria-label="{{ _('Positionslisten abrufen') }}"></progress> {{ _("{n} von {m}: {name}", n=progress.n, m=progress.m, name=progress.name) }}</p>{% else %}
@@ -94,28 +93,17 @@
   {% if lines | length > top %}<p>{% if full == p.id %}<a href="/lookthrough#fund-{{ loop.index }}">{{ _("Nur die größten {n} zeigen", n=top) }}</a>{% else %}<a href="/lookthrough?fund={{ p.id | urlencode }}#fund-{{ loop.index }}">{{ _("Alle {n} Positionen von {name} zeigen", n=lines | length, name=p.name) }}</a>{% endif %}</p>{% endif %}
   {% endif %}
   <details{% if not f %} open{% endif %}><summary>{{ _("Einstellungen dieses ETFs") }}</summary>
-    {% if not f and p.isin and by == "iShares" %}<p>{{ _("Ohne Liste: Such den ETF bei iShares, öffne den Treffer und füg die Adresse seiner Seite hier ein - einmal genügt.") }} <a href="https://www.ishares.com/de/privatanleger/de/produkte/produktliste#/?productView=all&amp;search={{ p.isin | urlencode }}" target="_blank" rel="noopener noreferrer">{{ _("Bei iShares suchen ({isin})", isin=p.isin) }}</a></p>{% endif %}
-    {% if by == "iShares" %}<form method="post" action="/lookthrough/source" class="inline-form">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}">
-            <label>{{ _("Produktseite bei iShares für {name}", name=p.name) }} <input type="url" name="url" value="{{ st.url or '' }}" maxlength="300" placeholder="https://www.ishares.com/de/privatanleger/de/produkte/…"></label>
-            <div class="actions"><button class="secondary">{{ _("Speichern") }}</button></div>
-          </form>{% elif by == "L&G" %}<p>{{ _("L&G: Öffne auf der Seite des ETFs den Download der Positionsliste (Fundholdings.csv), kopier seine Adresse und trag sie hier ein - einmal genügt, danach holt der Dienst die Liste jeden Tag selbst.") }}</p>
-    <form method="post" action="/lookthrough/source" class="inline-form">
-            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}">
-            <label>{{ _("Adresse der Positionsliste bei L&G für {name}", name=p.name) }} <input type="url" name="url" value="{{ st.url or '' }}" maxlength="300" placeholder="https://fundcentres.lgim.com/srp/documents-id/…/Fundholdings.csv"></label>
-            <div class="actions"><button class="secondary">{{ _("Speichern") }}</button></div>
-          </form>{% endif %}
     <form method="post" action="/lookthrough/ter" class="inline-form">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}">
             <label>{{ _("Laufende Kosten (TER, % im Jahr) für {name}, leer: vom Anbieter", name=p.name) }} <input type="text" name="ter" inputmode="decimal" maxlength="10" value="{{ typed(st.ter_manual, true) }}"></label>
             <div class="actions"><button class="secondary">{{ _("Speichern") }}</button></div>
           </form>
-    {% if by not in auto %}<p>{{ _("Dieser Anbieter lässt keinen automatischen Abruf zu: Lade die Positionsliste von der Seite des ETFs herunter (CSV oder Excel) und hier hoch. Sie gilt, bis du eine neue hochlädst.") }}</p>
+    <p>{{ _("Lade die Positionsliste von der Seite des ETFs herunter (CSV oder Excel) und hier hoch. Sie gilt, bis du eine neue hochlädst.") }}</p>
     <form method="post" action="/lookthrough/upload" enctype="multipart/form-data" class="inline-form">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}">
             <label>{{ _("Positionsliste für {name} (CSV, XLSX oder XLS)", name=p.name) }} <input type="file" name="file" accept=".csv,.xlsx,.xls,text/csv" required></label>
             <div class="actions"><button>{{ _("Hochladen") }}</button></div>
-          </form>{% endif %}
+          </form>
   </details>
 </details></section>
 {% endfor %}

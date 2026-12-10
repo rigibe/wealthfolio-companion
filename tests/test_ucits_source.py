@@ -37,10 +37,9 @@ def test_transport_rejects_redirect_to_untrusted_host():
     sources.close()
 
 
-def test_fund_lookup_uses_library_if_existing_source_finds_nothing(monkeypatch):
+def test_fund_lookup_uses_library(monkeypatch):
     expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
-    monkeypatch.setattr(sources, "xtrackers", lambda isin: None)
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda isin, issuer, **kw: expected)
     assert lookthrough.fetch(sources, "LU0274211480", by="Xtrackers") == (expected, "Xtrackers")
     sources.close()
@@ -58,7 +57,6 @@ def test_transport_rejects_oversized_response(monkeypatch):
 
 def test_invesco_refusal_is_an_error_and_not_an_unknown_fund():
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(406)))
-    sources.invesco = lambda isin: None
     with pytest.raises(lookthrough.SourceError, match="406"):
         lookthrough.fetch(sources, "IE000716YHJ7", by="Invesco")
     sources.close()
@@ -77,17 +75,16 @@ def test_recorded_holdings_cover_all_six_issuers():
         assert all(line.name and line.weight.is_finite() for line in lines)
 
 
-@pytest.mark.parametrize("issuer,method,isin", [
-    ("Xtrackers", "xtrackers", "LU0274211480"),
-    ("SPDR", "spdr", "IE00B5M1WJ87"),
-    ("Vanguard", "vanguard", "IE00BK5BQT80"),
-    ("Amundi", "amundi", "LU1681043599"),
-    ("Invesco", "invesco", "IE000716YHJ7"),
+@pytest.mark.parametrize("issuer,isin", [
+    ("Xtrackers", "LU0274211480"),
+    ("SPDR", "IE00B5M1WJ87"),
+    ("Vanguard", "IE00BK5BQT80"),
+    ("Amundi", "LU1681043599"),
+    ("Invesco", "IE000716YHJ7"),
 ])
-def test_fallback_when_issuer_has_no_result(monkeypatch, issuer, method, isin):
+def test_library_reads_supported_issuer(monkeypatch, issuer, isin):
     expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
-    monkeypatch.setattr(sources, method, lambda isin: None)
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda isin, issuer, **kw: expected)
     assert lookthrough.fetch(sources, isin, by=issuer) == (expected, issuer)
     if issuer in {"Amundi", "Invesco"}:
@@ -95,7 +92,7 @@ def test_fallback_when_issuer_has_no_result(monkeypatch, issuer, method, isin):
     sources.close()
 
 
-def test_failed_fallback_preserves_saved_fund(tmp_path, monkeypatch):
+def test_failed_fetch_preserves_saved_fund(tmp_path, monkeypatch):
     from brokersync.state import State
 
     state = State(tmp_path)
@@ -103,7 +100,6 @@ def test_failed_fallback_preserves_saved_fund(tmp_path, monkeypatch):
     state.set_fund("fund", "Xtrackers ETF", original)
     depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Xtrackers ETF", "isin": "LU0274211480"}])
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
-    monkeypatch.setattr(sources, "xtrackers", lambda isin: None)
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda *a, **k: (_ for _ in ()).throw(
         lookthrough.SourceError("unavailable")))
     result = lookthrough.update(state, depot, sources, force=True)
@@ -112,10 +108,61 @@ def test_failed_fallback_preserves_saved_fund(tmp_path, monkeypatch):
     sources.close()
 
 
-def test_ishares_uses_library_when_finder_cannot_identify_fund(monkeypatch):
+def test_ishares_uses_library(monkeypatch):
     expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
-    monkeypatch.setattr(sources, "ishares_product", lambda *a, **k: None)
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda isin, issuer, **kw: expected)
     assert lookthrough.fetch(sources, "IE00B4L5Y983", by="iShares") == (expected, "iShares")
+    sources.close()
+
+
+@pytest.mark.parametrize("issuer,isin", [
+    ("iShares", "IE00B4L5Y983"), ("Xtrackers", "LU0274211480"), ("SPDR", "IE00B5M1WJ87"),
+    ("Vanguard", "IE00BK5BQT80"), ("Amundi", "LU1681043599"), ("Invesco", "IE000716YHJ7"),
+])
+def test_library_is_the_only_automatic_holdings_source(monkeypatch, issuer, isin):
+    expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
+    sources = Sources(transport=httpx.MockTransport(lambda request: pytest.fail("legacy source was contacted")))
+    monkeypatch.setattr("brokersync.ucits_source.holdings", lambda *a, **k: expected)
+    assert lookthrough.fetch(sources, isin, by=issuer) == (expected, issuer)
+    sources.close()
+
+
+def test_unsupported_issuer_does_not_fetch_legacy_source():
+    sources = Sources(transport=httpx.MockTransport(lambda request: pytest.fail("legacy source was contacted")))
+    with pytest.raises(lookthrough.NoSource):
+        lookthrough.fetch(sources, "IE00BMC38736", by="VanEck")
+    sources.close()
+
+
+def test_rate_limit_stops_following_library_requests():
+    from brokersync.ucits_source import SafeTransport
+
+    calls = []
+
+    def answer(request):
+        calls.append(request.url)
+        return httpx.Response(429)
+
+    sources = Sources(transport=httpx.MockTransport(answer))
+    transport = SafeTransport(sources)
+    for _ in range(2):
+        with pytest.raises(lookthrough.SourceError, match="429"):
+            transport.request("GET", "https://www.ishares.com/test")
+    assert len(calls) == 1
+    sources.close()
+
+
+def test_upload_remains_even_with_old_saved_url(tmp_path):
+    from brokersync.state import State
+
+    state = State(tmp_path)
+    original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
+    state.set_fund("fund", "iShares ETF", original)
+    lookthrough.set_status(state, "fund", status="upload", source="Upload", url="https://old.example/")
+    depot = lookthrough.Depot(positions=[{"id": "fund", "name": "iShares ETF", "isin": "IE00B4L5Y983"}])
+    sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
+    lookthrough.update(state, depot, sources, force=True)
+    assert state.funds()["fund"]["constituents"] == original
+    assert lookthrough.status(state, "fund")["status"] == "upload"
     sources.close()

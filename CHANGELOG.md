@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0b21
+
+- **ETF holdings now come through `ucits-etf-issuer-holdings`.** Automatic downloads support iShares, Xtrackers, SPDR, Amundi, Invesco and Vanguard. For other issuers, or when a list cannot be found, upload a holdings file in X-Ray; uploaded lists remain in place until replaced. Existing iShares and L&G source URLs are no longer used for downloads.
+- **Countries & Sectors shows coverage per fund** using the current Wealthfolio assignments, including manual assignments, and names Finanzfluss where its breakdown was used.
+- Stop an ETF holdings pass on HTTP 429; preserve the last stored list when a download fails.
+
 ## 0.1.0b19
 
 - Fix iShares holdings downloads for German-language workbooks and larger bond funds.

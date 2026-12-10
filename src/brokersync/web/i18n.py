@@ -1336,6 +1336,14 @@ EN: dict[str, str] = {
      "(CSV oder Excel) und hier hoch. Sie gilt, bis du eine neue hochlädst."): (
         "This issuer allows no automatic fetching: download the holdings list from the ETF's page (CSV or Excel) and "
         "upload it here. It counts until you upload a new one."),
+    ("Lade die Positionsliste von der Seite des ETFs herunter (CSV oder Excel) und hier hoch. "
+     "Sie gilt, bis du eine neue hochlädst."): (
+        "Download the holdings list from the ETF's page (CSV or Excel) and upload it here. "
+        "It counts until you upload a new one."),
+    ("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten "
+     "holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard)."): (
+        "Which stocks are in your ETFs and how they add up with your single holdings. The service fetches the "
+        "holdings lists every morning from the issuers (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard)."),
     ("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten "
      "holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard, "
      "VanEck, ARK)."): (
@@ -1575,6 +1583,15 @@ EN: dict[str, str] = {
     "Mittlere Abdeckung der Listen: {pct} %": "Mean coverage of the lists: {pct} %",
     "Abgelegte Teile: {n} ({kb} KB)": "Stored parts: {n} ({kb} KB)",
     "Quelle je Fonds ({n} ETFs)": "Source per fund ({n} ETFs)",
+    "Quelle und Abdeckung je Fonds ({n} ETFs)": "Source and coverage per fund ({n} ETFs)",
+    "{pct} % zugeordnet": "{pct}% assigned",
+    "Abdeckung nicht verfügbar": "Coverage unavailable",
+    ("Die Abdeckung zeigt den in Wealthfolio zugeordneten Anteil, einschließlich eigener Zuordnungen. "
+     "Der Rest ist nicht zugeordnet; dazu können Barmittel, Derivate oder Einträge ohne passende Kategorie gehören. "
+     "Die Quelle bezeichnet die Daten des Dienstes, nicht unbedingt eigene Zuordnungen."):
+        ("Coverage is the share assigned in Wealthfolio, including your own assignments. The remainder is unassigned; "
+         "it may include cash, derivatives or entries without a matching category. "
+         "The source refers to the service's data, not necessarily your own assignments."),
     "Ergänzte ISINs ({n})": "Added ISINs ({n})",
     "Ohne ISIN ({n})": "Without an ISIN ({n})",
     "Grund": "Reason",

@@ -2,7 +2,7 @@
 how the funds overlap, and the cluster risks over the user's limits.
 
 The positions of all Wealthfolio accounts are read in the background (#104) and kept for ``READ_SECONDS``.
-A fund counts as one once its holdings list is there - fetched from its issuer (``lookthrough.fetch``, opt-in)
+A fund counts as one once its holdings list is there - fetched from its issuer (``lookthrough.fetch``)
 or uploaded; until then it is one line of its own, never guessed.
 """
 
@@ -124,7 +124,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions, funds=funds,
         status=status, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
         issuers={p["id"]: lookthrough.issuer(p, status[p["id"]]) for p in etfs},
-        auto={"iShares", *lookthrough.FETCHERS}, last=lookthrough.last_pass(state),
+        last=lookthrough.last_pass(state),
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
         matrix_open="top" in request.query_params, full=fund if fund in funds else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
@@ -222,24 +222,6 @@ def lookthrough_ter(request: Request, ctx: Ctx, asset_id: str = Form(...), ter: 
     return redirect(request, "/lookthrough", tr(request, "Gespeichert."))
 
 
-@router.post("/lookthrough/source")
-def lookthrough_source(request: Request, ctx: Ctx, asset_id: str = Form(...), url: str = Form("")):
-    """The iShares product page of a fund, or L&G's address of its holdings CSV, so the fetch finds its holdings;
-    empty: forget it."""
-    if _position(ctx, asset_id) is None:
-        return redirect(request, "/lookthrough", tr(request, "Unbekannte Position - bitte die Seite neu laden."),
-                        "error")
-    url = url.strip()
-    if url and (len(url) > 300 or not (lookthrough.ishares_page(url) or lookthrough.lgim_doc(url))):
-        return redirect(request, "/lookthrough", tr(request, "Das ist keine Produktseite von iShares "
-                                                             "(https://www.ishares.com/…/products/<Nummer>/<Name>) und "
-                                                             "keine Positionsliste von L&G "
-                                                             "(https://fundcentres.lgim.com/srp/documents-id/…)."),
-                        "error")
-    lookthrough.set_status(ctx.state, asset_id, url=url, status="")  # due at the next fetch
-    return redirect(request, "/lookthrough", tr(request, "Gespeichert."))
-
-
 @router.post("/lookthrough/fetch")
 def lookthrough_fetch(request: Request, ctx: Ctx, asset_id: str = Form("")):
     """*Jetzt abrufen*: every fund's holdings list now, or one position's (``asset_id``), in the background."""
@@ -283,7 +265,7 @@ async def lookthrough_upload(request: Request, ctx: Ctx):
     except (ValueError, lookthrough.SourceError) as e:
         return redirect(request, "/lookthrough", tr(request, str(e)), "error")
     ctx.state.set_fund(asset_id, position["name"], lookthrough.rows(lines))
-    lookthrough.set_status(ctx.state, asset_id, status="upload", source="Upload", error="", lines=len(lines))
+    lookthrough.set_status(ctx.state, asset_id, status="upload", source="Upload", url="", error="", lines=len(lines))
     total = sum((c.weight for c in lines), Decimal(0)) * 100
     log.info("look-through: holdings file of %s, %d lines", asset_id, len(lines))
     text = tr(request, "{name}: {n} Positionen gelesen, zusammen {sum} % des Fonds.", name=position["name"],

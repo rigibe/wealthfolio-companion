@@ -118,14 +118,35 @@ def _sync(request: Request, ctx: AppContext, c: config_mod.Config) -> dict:
     return {"brokers": brokers, "safe_mode": c.safe_mode}
 
 
+def _taxonomy_coverage(current: list[dict] | None, tax: str) -> float | None:
+    if current is None:
+        return None
+    return sum(a["weight"] for a in current if a.get("taxonomyId") == tax) / 100
+
+
 def _taxonomies(request: Request, ctx: AppContext, c: config_mod.Config) -> dict:
     funds = []
-    for asset_id, f in sorted(ctx.state.funds().items(), key=lambda kv: kv[1]["name"].lower()):
+    assignments = {}
+    stored = ctx.state.funds()
+    if stored:
+        try:
+            with ctx.wf_client(c) as wf:
+                for asset_id in stored:
+                    try:
+                        assignments[asset_id] = wf.asset_assignments(asset_id)
+                    except WealthfolioError:
+                        log.warning("Could not read taxonomy assignments for a fund")
+        except WealthfolioError:
+            log.warning("Could not connect to Wealthfolio for taxonomy coverage")
+    for asset_id, f in sorted(stored.items(), key=lambda kv: kv[1]["name"].lower()):
         st = lookthrough.status(ctx.state, asset_id)
         ff = st.get("from_finanzfluss") or []
         countries = "finanzfluss" if "regions" in ff else ("breakdown" if st.get("regions") else "lines")
+        current = assignments.get(asset_id)
         funds.append({"name": f["name"], "issuer": lookthrough.issuer({"name": f["name"]}, st), "countries": countries,
-                      "sectors": "finanzfluss" if any(t != "regions" for t in ff) else "lines"})
+                      "sectors": "finanzfluss" if any(t != "regions" for t in ff) else "lines",
+                      "countries_coverage": _taxonomy_coverage(current, "regions"),
+                      "sectors_coverage": _taxonomy_coverage(current, "industries_gics")})
     return {"written": json.loads(ctx.state.meta(meta_keys.TAXONOMIES_LAST()) or "null"), "funds": funds,
             "classes": json.loads(ctx.state.meta(meta_keys.ASSET_CLASSES()) or "null")}
 
