@@ -1,0 +1,39 @@
+# Wealthfolio Companion
+
+Read-only broker integrations fetch transactions and synchronize them, deduplicated, to a self-hosted Wealthfolio. The Python package is `brokersync`; the issue backlog is `waldonso2/wealthfolio-importer-addon`.
+
+## Essential safeguards
+
+- Preserve existing transaction IDs, activity comments and `[SYNC <broker>:<id>]` references: they prevent duplicate bookings. Never recreate a missing activity without the user's approval. Mark a transaction synced only when all its activities exist.
+- Broker adapters are read-only. Protect PIN/TAN lock-out guards and never retry authentication or challenges automatically. Unknown events must be reported, not silently booked or discarded.
+- Keep secrets in the vault, never in logs, notifications or the repository. Use fabricated test data. Production data and keys must follow the existing encryption and crash-safe re-encryption paths.
+- Preserve existing user data and assignments; do not overwrite or delete them as a side effect of synchronization. One broker's failure must not stop others.
+- Add database changes through a new `state.MIGRATIONS` entry; define meta keys in `meta_keys.py`. Update configuration through the existing locked update path.
+- Runtime dependencies are hash-locked: run `scripts/lock.sh` when dependency inputs change. Ruff complexity is at most 15; a new C901 exception requires an issue.
+
+## Task-specific instructions
+
+Before changing an area, read **every applicable** reference below; they contain the detailed invariants, not optional background. Update the relevant reference when its rules change.
+
+- **Booking, matching, settlement, coverage, unknowns or reset:** [booking](docs/agent-reference/booking.md). For matching changes also update `contract/dedup/` and the addon's copy.
+- **Broker adapters, login, sessions, rate limits or adding a bank:** [brokers](docs/agent-reference/brokers.md).
+- **Encryption, credentials, authentication, TLS, backups, logs or hardening:** [security](docs/agent-reference/security.md).
+- **Installation, dependencies, CI, containers, updates or releases:** [deployment](docs/agent-reference/deployment.md); see also [security operations](docs/SECURITY-OPERATIONS.md) and [operations](docs/OPERATIONS.md).
+- **UI, forms, accessibility, navigation, appearance or translations:** [UI](docs/agent-reference/ui.md).
+- **X-Ray, look-through, taxonomies, logos or service switches:** [services](docs/agent-reference/services.md); for addon computation or storage changes also follow [the X-Ray contract](contract/xray/README.md).
+- **Database, configuration concurrency or time handling:** [state](docs/agent-reference/state.md).
+- **Component locations and behavior:** [component reference](docs/agent-reference/layout.md) and [architecture](ARCHITECTURE.md). Check the implementation and tests for current behavior.
+
+## Checks
+
+Use the locked dependencies described in `requirements.txt` and `requirements-dev.txt`. Run the relevant tests and, for code changes, these project gates:
+
+```bash
+pytest -q
+ruff check src tests
+mypy src
+```
+
+For shell changes run `shellcheck` on the affected scripts; for container changes run `scripts/docker_smoke.sh`. See [deployment](docs/agent-reference/deployment.md) for CI, release and versioning requirements.
+
+Documentation and code are in English; UI text supports German and English. End-user documentation describes the current standalone product, not migration history.
