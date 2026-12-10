@@ -30,7 +30,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from . import costs, firds, meta_keys, xray
+from . import costs, exposure, firds, meta_keys, xray
 from .assets import valid_isin
 from .logos import isin_of
 from .model import when
@@ -1024,12 +1024,9 @@ def _display_allocation(positions: list[dict], funds: dict, status: dict,
 
 
 def _display_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
-    groups: dict[str, Decimal] = {}
-    for line in lines:
-        name, weight = line[column].strip(), Decimal(line[2])
-        if name and _norm(name) not in NO_CATEGORY and weight > 0:
-            groups[name] = groups.get(name, Decimal(0)) + weight
-    return groups
+    return exposure.grouped((name, weight) for line in lines
+                            if (name := line[column].strip()) and _norm(name) not in NO_CATEGORY
+                            and (weight := Decimal(line[2])) > 0)
 
 
 def _lines(constituents: list[list[str]], st: dict, known: dict[str, str]) -> list[list[str]]:

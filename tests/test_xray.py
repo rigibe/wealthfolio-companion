@@ -106,3 +106,24 @@ def test_no_findings_for_a_broad_depot():
     broad = Holding("b", "b", D("100"), tuple(Constituent(k, k, D(w), f"C{n % 10}", f"S{n % 5}", "EUR")
                                              for n, (k, w) in enumerate(lines)))
     assert findings([broad], LIMITS, "EUR") == []
+
+
+def test_country_and_sector_findings_preserve_first_company_details_and_raw_names():
+    first = Holding("first", "First", D("50"), (
+        Constituent("shared", "Example Inc", D("0.8"), " US ", "IT"),
+        Constituent("other", "Other", D("0.4"), "United States", "Technology"),
+    ))
+    second = Holding("second", "Second", D("30"), (
+        Constituent("shared", "Example Inc", D("0.5"), "DE", "Health"),
+        Constituent("cash", "Cash", D("0.5"), "Cash", "Other"),
+    ))
+    direct = stock("direct", "direct", "Direct", D("20"))
+    limits = {**LIMITS, "country": D("0.15"), "sector": D("0.15")}
+    clusters = [f for f in findings([first, second, direct], limits, "EUR")
+                if f.kind in ("country", "sector")]
+    assert [(f.key, f.name, f.value, f.limit) for f in clusters] == [
+        ("country:US", "US", D("0.55"), D("0.15")),
+        ("country:United States", "United States", D("0.20"), D("0.15")),
+        ("sector:IT", "IT", D("0.55"), D("0.15")),
+        ("sector:Technology", "Technology", D("0.20"), D("0.15")),
+    ]
