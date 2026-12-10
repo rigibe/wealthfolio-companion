@@ -6,6 +6,10 @@
 - **Countries & Sectors shows coverage per fund** using the current Wealthfolio assignments, including manual assignments, and names Finanzfluss where its breakdown was used.
 - Stop an ETF holdings pass on HTTP 429; preserve the last stored list when a download fails.
 
+## 0.1.0b20
+
+- Add issuer holdings fallback for UCITS ETFs using ucits-etf-issuer-holdings.
+
 ## 0.1.0b19
 
 - Fix iShares holdings downloads for German-language workbooks and larger bond funds.
