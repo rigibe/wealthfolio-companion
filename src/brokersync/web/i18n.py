@@ -1539,6 +1539,14 @@ EN: dict[str, str] = {
     "Anbieter": "Issuer",
     "Länder": "Countries",
     "Sektoren": "Sectors",
+    "Nicht zugeordnet": "Unassigned",
+    "Schreiben nach Wealthfolio konfigurieren": "Configure writing to Wealthfolio",
+    ("Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls aus "
+     "Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Namen verschiedener Anbieter können "
+     "getrennt erscheinen; Wealthfolios eigene Zuordnungen sind hier nicht enthalten."):
+        ("Portfolio shares from holdings lists and fund breakdowns; where coverage is low, from Finanzfluss when "
+         "available. Individual securities and missing information remain unassigned. Provider names may appear "
+         "separately; Wealthfolio's own assignments are not included."),
     "Noch kein Fonds mit Positionsliste - siehe X-Ray.": "No fund with a holdings list yet - see X-Ray.",
     "Ersetzt nur Yahoos automatische Werte und die eigenen des Dienstes, nie deine eigenen Zuordnungen. Was keiner "
     "Kategorie zuzuordnen ist, bleibt nicht zugeordnet.":

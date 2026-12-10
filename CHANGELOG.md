@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Show country and sector exposure alongside X-Ray, including unassigned shares; writing classifications remains optional.
+
 ## 0.1.0b21
 
 - **ETF holdings now come through `ucits-etf-issuer-holdings`.** Automatic downloads support iShares, Xtrackers, SPDR, Amundi, Invesco and Vanguard. For other issuers, or when a list cannot be found, upload a holdings file in X-Ray; uploaded lists remain in place until replaced. Existing iShares and L&G source URLs are no longer used for downloads.
