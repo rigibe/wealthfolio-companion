@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
-from ucits_etf_issuer_holdings import HoldingsClient
+from ucits_etf_issuer_holdings import FundNotFound, HoldingsClient
 from ucits_etf_issuer_holdings.http import Response
 from ucits_etf_issuer_holdings.models import Fund
 
@@ -56,3 +56,17 @@ def holdings(isin: str, issuer: str, *, transport: Any) -> tuple[Constituent, ..
     with HoldingsClient(transport=transport) as client:
         fund = client.get(isin, issuer=issuer)
     return lookthrough._usable(convert(fund), issuer)
+
+
+def acquire(sources: lookthrough.Sources, isin: str, issuer: str) -> tuple[Constituent, ...] | None:
+    """Interpret a library lookup together with errors observed by guarded transport."""
+    transport = SafeTransport(sources)
+    try:
+        lines = holdings(isin, issuer.lower(), transport=transport)
+    except FundNotFound:
+        if transport.error:
+            raise transport.error from None
+        return None
+    if issuer in {"Amundi", "Invesco"}:
+        sources.note = "fund_holdings"
+    return lines

@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 import httpx
@@ -7,6 +8,63 @@ from ucits_etf_issuer_holdings.testing import recorded_transport
 from brokersync import lookthrough
 from brokersync.lookthrough import Sources
 from brokersync.ucits_source import convert, holdings
+
+
+def test_recorded_amundi_fetch_through_guarded_transport(monkeypatch):
+    recorded = recorded_transport()
+    requests = []
+
+    def answer(request):
+        requests.append(str(request.url))
+        response = recorded.request(request.method, str(request.url.copy_with(query=None)),
+                                    params=dict(request.url.params),
+                                    json=json.loads(request.content) if request.content else None)
+        return httpx.Response(response.status, content=response.content,
+                              headers={"content-type": response.content_type})
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        lines, source = lookthrough.fetch(sources, "LU1681043599", by="Amundi")
+        assert source == "Amundi"
+        assert sources.note == "fund_holdings"
+        assert lines[0] == lookthrough.Constituent("NL0000235190", "AIRBUS SE PARIS",
+                                                    Decimal("0.077928885834"),
+                                                    "FR", "Industrials", "EUR")
+        assert requests
+    finally:
+        sources.close()
+
+
+def test_recorded_amundi_update_saves_holdings_and_metadata(tmp_path, monkeypatch):
+    from brokersync.state import State
+
+    recorded = recorded_transport()
+
+    def answer(request):
+        if request.url.host == "www.finanzfluss.de":
+            return httpx.Response(404)
+        response = recorded.request(request.method, str(request.url.copy_with(query=None)),
+                                    params=dict(request.url.params),
+                                    json=json.loads(request.content) if request.content else None)
+        return httpx.Response(response.status, content=response.content,
+                              headers={"content-type": response.content_type})
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    state = State(tmp_path)
+    depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Amundi ETF", "isin": "LU1681043599"}])
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        result = lookthrough.update(state, depot, sources, force=True)
+        assert result.fetched == 1
+        assert result.errors == []
+        assert state.funds()["fund"]["constituents"][0] == [
+            "NL0000235190", "AIRBUS SE PARIS", "0.077928885834", "FR", "Industrials", "EUR"]
+        status = lookthrough.status(state, "fund")
+        assert (status["status"], status["source"], status["note"], status["lines"]) == (
+            "ok", "Amundi", "fund_holdings", 20)
+    finally:
+        sources.close()
 
 
 def test_recorded_vanguard_data_converts_percent_without_rescaling():
