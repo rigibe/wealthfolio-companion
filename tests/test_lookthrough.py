@@ -162,7 +162,7 @@ def test_update_fetches_what_is_due_keeps_uploads_and_remembers_funds_without_so
         ishares = request.url.host == "www.blackrock.com"
         return httpx.Response(200, content=ISHARES_FULL) if ishares else httpx.Response(404)
 
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source.acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     r = lookthrough.update(state, depot, sources(answer))
     assert (r.fetched, r.none, r.errors) == (1, 1, [])
     assert state.funds()["a-world"]["name"] == "iShares World" and "a-own" not in state.funds()
@@ -194,7 +194,7 @@ def test_after_a_run_the_funds_are_fetched_and_new_risks_notified(tmp_path, monk
     syncer.run()
     assert not any(t == "Klumpenrisiko" for t, _, _ in notifier.sent)  # no list yet: no false alarm
     State(tmp_path).delete_meta(meta_keys.FUND("IE00B4L5Y983"))  # iShares had no list: due again
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source.acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     syncer._fund_sources = lambda: sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     syncer.run()
     assert len(State(tmp_path).funds()["IE00B4L5Y983"]["constituents"]) == 5
@@ -303,7 +303,7 @@ def test_the_fund_finder_gives_the_ter_and_a_fetch_keeps_it_with_its_source(tmp_
     state = State(tmp_path)
     depot = Depot(positions=[{"id": "a", "isin": "IE00B4L5Y983", "name": "iShares Other", "currency": "EUR",
                               "value": D(100)}])
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source.acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     s = sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     monkeypatch.setattr(s, "ter", lambda isin: D("0.0007"))
     lookthrough.update(state, depot, s)
@@ -389,7 +389,7 @@ def test_one_position_can_be_fetched_alone_and_lists_are_due_again_the_next_day(
         asked.append(isin)
         return lookthrough.parse(ISHARES_FULL)
 
-    monkeypatch.setattr(lookthrough, "_ucits", library)
+    monkeypatch.setattr("brokersync.ucits_source.acquire", library)
     state = State(tmp_path)
     assert lookthrough.update(state, depot, sources(lambda r: httpx.Response(404)), force=True,
                               only="IE00B5BMR087").fetched == 1
@@ -407,7 +407,7 @@ def test_safe_mode_still_refreshes_the_lists_but_contacts_no_broker(tmp_path, mo
     syncer.run()
     State(tmp_path).delete_meta(meta_keys.FUND("IE00B4L5Y983"))  # due again
     config_mod.update(tmp_path, lambda c: setattr(c, "sync_mode", "safe"))
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source.acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     syncer._fund_sources = lambda: sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     created = len(wf.created)
     assert syncer.run() == []  # no broker in safe mode

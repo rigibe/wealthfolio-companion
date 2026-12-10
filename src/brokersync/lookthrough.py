@@ -548,27 +548,12 @@ class Sources:
                                 .decode(errors="replace"))
 
 
-def _ucits(sources: Sources, isin: str, by: str) -> tuple[Constituent, ...] | None:
-    from ucits_etf_issuer_holdings import FundNotFound
-
-    from .ucits_source import SafeTransport, holdings
-
-    transport = SafeTransport(sources)
-    try:
-        lines = holdings(isin, by.lower(), transport=transport)
-    except FundNotFound:
-        if transport.error:
-            raise transport.error from None
-        return None
-    if by in {"Amundi", "Invesco"}:
-        sources.note = "fund_holdings"
-    return lines
-
-
 def fetch(sources: Sources, isin: str, *, by: str = "") -> tuple[tuple[Constituent, ...], str]:
     """Fetch holdings through the UCITS library for supported issuers, by ISIN."""
+    from .ucits_source import acquire
+
     sources.note = ""
-    if by in UCITS_ISSUERS and valid_isin(isin) and (lines := _ucits(sources, isin, by)):
+    if by in UCITS_ISSUERS and valid_isin(isin) and (lines := acquire(sources, isin, by)):
         return lines, by
     raise NoSource(isin)
 
