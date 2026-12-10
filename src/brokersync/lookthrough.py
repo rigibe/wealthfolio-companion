@@ -1009,6 +1009,44 @@ def write_taxonomies(state: State, wf, depot: Depot) -> Written:
     return result
 
 
+def _display_allocation(positions: list[dict], funds: dict, status: dict,
+                        attr: str) -> tuple[list[tuple[str, Decimal]], Decimal]:
+    """Weight display names as supplied, leaving absent categories unassigned."""
+    groups: dict[str, Decimal] = {}
+    total = sum((p["value"] for p in positions), Decimal(0))
+    unknown = total
+    known = {xray.plain(line[1]): line[3] for f in funds.values() for line in f["constituents"] if line[3]}
+    column = 3 if attr == "country" else 4
+    for p in positions:
+        st = status[p["id"]]
+        fund = funds.get(p["id"])
+        lines = _lines(fund["constituents"], st, known) if fund else []
+        primary = _display_lines(lines, column)
+        fallback = {name: Decimal(weight) for name, weight in st.get("ff_regions" if column == 3 else "ff_sectors", [])}
+        fallback = {name: weight for name, weight in fallback.items()
+                    if name and _norm(name) not in NO_CATEGORY and weight > 0}
+        # Preserve the display's historical comparison of fractional weights with the basis-point threshold.
+        selected = primary
+        if sum(primary.values()) < FALLBACK_BELOW and sum(fallback.values()) > sum(primary.values()):
+            selected = fallback
+        scale = max(Decimal(1), sum(selected.values()))
+        for name, weight in selected.items():
+            value = p["value"] * weight / scale
+            groups[name] = groups.get(name, Decimal(0)) + value
+            unknown -= value
+    return (sorted(((name, value / total) for name, value in groups.items()), key=lambda item: -item[1]),
+            unknown / total if total else Decimal(0))
+
+
+def _display_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
+    groups: dict[str, Decimal] = {}
+    for line in lines:
+        name, weight = line[column].strip(), Decimal(line[2])
+        if name and _norm(name) not in NO_CATEGORY and weight > 0:
+            groups[name] = groups.get(name, Decimal(0)) + weight
+    return groups
+
+
 def _lines(constituents: list[list[str]], st: dict, known: dict[str, str]) -> list[list[str]]:
     """A fund's lines for its taxonomies: the issuer's own breakdown of its countries first (iShares), else each
     line's country, else the one another fund's issuer names for that company."""
