@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 
 import httpx
@@ -7,6 +8,62 @@ from ucits_etf_issuer_holdings.testing import recorded_transport
 from brokersync import lookthrough
 from brokersync.lookthrough import Sources
 from brokersync.ucits_source import convert, holdings
+
+
+def _recorded_answer(recorded, request):
+    response = recorded.request(request.method, str(request.url.copy_with(query=None)),
+                                params=dict(request.url.params),
+                                json=json.loads(request.content) if request.content else None)
+    return httpx.Response(response.status, content=response.content, headers={"content-type": response.content_type})
+
+
+def test_recorded_amundi_fetch_through_guarded_transport(monkeypatch):
+    recorded = recorded_transport()
+    requests = []
+
+    def answer(request):
+        requests.append(str(request.url))
+        return _recorded_answer(recorded, request)
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        lines, source = lookthrough.fetch(sources, "LU1681043599", by="Amundi")
+        assert source == "Amundi"
+        assert sources.note == "fund_holdings"
+        assert lines[0] == lookthrough.Constituent("NL0000235190", "AIRBUS SE PARIS",
+                                                    Decimal("0.077928885834"),
+                                                    "FR", "Industrials", "EUR")
+        assert requests
+    finally:
+        sources.close()
+
+
+def test_recorded_amundi_update_saves_holdings_and_metadata(tmp_path, monkeypatch):
+    from brokersync.state import State
+
+    recorded = recorded_transport()
+
+    def answer(request):
+        if request.url.host == "www.finanzfluss.de":
+            return httpx.Response(404)
+        return _recorded_answer(recorded, request)
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    state = State(tmp_path)
+    depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Amundi ETF", "isin": "LU1681043599"}])
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        result = lookthrough.update(state, depot, sources, force=True)
+        assert result.fetched == 1
+        assert result.errors == []
+        assert state.funds()["fund"]["constituents"][0] == [
+            "NL0000235190", "AIRBUS SE PARIS", "0.077928885834", "FR", "Industrials", "EUR"]
+        status = lookthrough.status(state, "fund")
+        assert (status["status"], status["source"], status["note"], status["lines"]) == (
+            "ok", "Amundi", "fund_holdings", 20)
+    finally:
+        sources.close()
 
 
 def test_recorded_vanguard_data_converts_percent_without_rescaling():
@@ -23,6 +80,102 @@ def test_recorded_vanguard_data_converts_percent_without_rescaling():
 def test_incomplete_recording_cannot_replace_saved_holdings():
     with pytest.raises(lookthrough.SourceError):
         holdings("IE00BK5BQT80", "vanguard", transport=recorded_transport())
+
+
+def test_incomplete_recorded_update_keeps_saved_holdings(tmp_path, monkeypatch):
+    from brokersync.state import State
+
+    recorded = recorded_transport()
+
+    def answer(request):
+        if request.url.host == "www.finanzfluss.de":
+            return httpx.Response(404)
+        return _recorded_answer(recorded, request)
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    state = State(tmp_path)
+    original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
+    state.set_fund("fund", "Vanguard ETF", original)
+    lookthrough.set_status(state, "fund", status="ok", source="Vanguard", note="previous")
+    depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Vanguard ETF", "isin": "IE00BK5BQT80"}])
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        result = lookthrough.update(state, depot, sources, force=True)
+        assert result.fetched == 0 and len(result.errors) == 1
+        assert state.funds()["fund"]["constituents"] == original
+        status = lookthrough.status(state, "fund")
+        assert (status["status"], status["source"], status["note"]) == ("error", "Vanguard", "previous")
+    finally:
+        sources.close()
+
+
+@pytest.mark.parametrize("code,expected", [(404, "Keine Positionsliste"), (503, "HTTP 503")])
+def test_update_distinguishes_not_found_from_acquisition_failure(tmp_path, monkeypatch, code, expected):
+    from brokersync.state import State
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    state = State(tmp_path)
+    original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
+    state.set_fund("fund", "Amundi ETF", original)
+    lookthrough.set_status(state, "fund", status="ok", source="Amundi", note="fund_holdings")
+    depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Amundi ETF", "isin": "LU1681043599"}])
+    sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(code)))
+    try:
+        result = lookthrough.update(state, depot, sources, force=True)
+        assert result.fetched == 0 and len(result.errors) == 1
+        status = lookthrough.status(state, "fund")
+        assert expected in status["error"]
+        assert (status["status"], status["source"], status["note"]) == ("error", "Amundi", "fund_holdings")
+        assert state.funds()["fund"]["constituents"] == original
+    finally:
+        sources.close()
+
+
+def test_update_429_prevents_any_further_requests_in_pass(tmp_path, monkeypatch):
+    from brokersync.state import State
+
+    requests = []
+
+    def answer(request):
+        requests.append(str(request.url))
+        return httpx.Response(429)
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    state = State(tmp_path)
+    depot = lookthrough.Depot(positions=[
+        {"id": "one", "name": "Amundi ETF", "isin": "LU1681043599"},
+        {"id": "two", "name": "Vanguard ETF", "isin": "IE00BK5BQT80"},
+    ])
+    sources = Sources(transport=httpx.MockTransport(answer))
+    try:
+        result = lookthrough.update(state, depot, sources, force=True)
+        assert len(requests) == 1
+        assert result.fetched == 0 and len(result.errors) == 2
+        assert "429" in lookthrough.status(state, "one")["error"]
+        # The library currently translates the blocked subsequent lookup into not-found.
+        assert "Keine Positionsliste" in lookthrough.status(state, "two")["error"]
+    finally:
+        sources.close()
+
+
+def test_issuer_failure_does_not_change_broker_result(tmp_path, monkeypatch):
+    from .fakes import FakeWealthfolio
+    from .test_sync import setup
+
+    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    wf = FakeWealthfolio()
+    syncer, _ = setup(tmp_path, wf)
+    calls = []
+
+    def answer(request):
+        calls.append(str(request.url))
+        return httpx.Response(503)
+
+    syncer._fund_sources = lambda: Sources(transport=httpx.MockTransport(answer))
+    [result] = syncer.run()
+    assert (result.status, result.created, result.failed, result.unknown) == ("ok", 3, 0, 1)
+    assert calls
+    assert lookthrough.last_pass(syncer.state)["failed"] == 1
 
 
 def test_transport_rejects_redirect_to_untrusted_host():

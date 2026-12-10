@@ -91,41 +91,7 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
-def _allocation(positions: list[dict], funds: dict, status: dict,
-                attr: str) -> tuple[list[tuple[str, Decimal]], Decimal]:
-    """Weight each fund's own breakdown, without assigning missing data to other holdings."""
-    groups: dict[str, Decimal] = {}
-    total = sum((p["value"] for p in positions), Decimal(0))
-    unknown = total
-    known = {xray.plain(line[1]): line[3] for f in funds.values() for line in f["constituents"] if line[3]}
-    column = 3 if attr == "country" else 4
-    for p in positions:
-        st = status[p["id"]]
-        fund = funds.get(p["id"])
-        lines = lookthrough._lines(fund["constituents"], st, known) if fund else []
-        primary = _allocation_lines(lines, column)
-        fallback = {name: Decimal(weight) for name, weight in st.get("ff_regions" if column == 3 else "ff_sectors", [])}
-        fallback = {name: weight for name, weight in fallback.items()
-                    if name and lookthrough._norm(name) not in lookthrough.NO_CATEGORY and weight > 0}
-        selected = primary
-        if sum(primary.values()) < lookthrough.FALLBACK_BELOW and sum(fallback.values()) > sum(primary.values()):
-            selected = fallback
-        scale = max(Decimal(1), sum(selected.values()))
-        for name, weight in selected.items():
-            value = p["value"] * weight / scale
-            groups[name] = groups.get(name, Decimal(0)) + value
-            unknown -= value
-    return (sorted(((name, value / total) for name, value in groups.items()), key=lambda item: -item[1]),
-            unknown / total if total else Decimal(0))
-
-
-def _allocation_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
-    groups: dict[str, Decimal] = {}
-    for line in lines:
-        name, weight = line[column].strip(), Decimal(line[2])
-        if name and lookthrough._norm(name) not in lookthrough.NO_CATEGORY and weight > 0:
-            groups[name] = groups.get(name, Decimal(0)) + weight
-    return groups
+_allocation = lookthrough._display_allocation  # retained for callers of the existing route helper
 
 
 def read_soon(request: Request, ctx: AppContext) -> None:

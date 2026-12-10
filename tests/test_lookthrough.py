@@ -162,7 +162,7 @@ def test_update_fetches_what_is_due_keeps_uploads_and_remembers_funds_without_so
         ishares = request.url.host == "www.blackrock.com"
         return httpx.Response(200, content=ISHARES_FULL) if ishares else httpx.Response(404)
 
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source._acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     r = lookthrough.update(state, depot, sources(answer))
     assert (r.fetched, r.none, r.errors) == (1, 1, [])
     assert state.funds()["a-world"]["name"] == "iShares World" and "a-own" not in state.funds()
@@ -194,7 +194,7 @@ def test_after_a_run_the_funds_are_fetched_and_new_risks_notified(tmp_path, monk
     syncer.run()
     assert not any(t == "Klumpenrisiko" for t, _, _ in notifier.sent)  # no list yet: no false alarm
     State(tmp_path).delete_meta(meta_keys.FUND("IE00B4L5Y983"))  # iShares had no list: due again
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source._acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     syncer._fund_sources = lambda: sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     syncer.run()
     assert len(State(tmp_path).funds()["IE00B4L5Y983"]["constituents"]) == 5
@@ -217,6 +217,23 @@ def _wf():
 FUND_LINES = [["US0000000002", "A", "0.5", "USA", "Information Technology", "USD"],
               ["DE0000000001", "B", "0.3", "Germany", "Industrials", "EUR"],
               ["XX0000000001", "C", "0.15", "Narnia", "Software & Services", "EUR"]]
+
+
+def test_risk_findings_use_constituents_not_fund_breakdowns_or_fallbacks(tmp_path):
+    from brokersync import xray
+
+    state = State(tmp_path)
+    state.set_fund("a", "Fund A", [["~A", "Example Inc", "0.6", "", "IT", ""],
+                                  ["~B", "Other", "0.2", "US", "", ""]])
+    state.set_fund("b", "Fund B", [["US0000000002", "Example Inc.", "0.8", "DE", "Health", ""]])
+    lookthrough.set_status(state, "a", regions=[["FR", "1"]], ff_sectors=[["Tech", "1"]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "A", "currency": "EUR", "value": D(50)},
+                             {"id": "b", "isin": "", "name": "B", "currency": "EUR", "value": D(25)},
+                             {"id": "direct", "isin": "", "name": "Direct", "currency": "EUR", "value": D(25)}])
+    limits = {**xray.LIMITS, "country": D("0.09"), "sector": D("0.09")}
+    found = xray.findings(lookthrough.holdings(state, depot), limits, "EUR")
+    assert [(f.key, f.value) for f in found if f.kind in ("country", "sector")] == [
+        ("country:US", D("0.1")), ("sector:IT", D("0.5"))]
 
 
 def test_countries_and_sectors_go_into_wealthfolio_without_touching_the_users_own(tmp_path):
@@ -263,6 +280,35 @@ def test_german_country_and_sector_names_and_iso_codes_find_wealthfolios_categor
     assert r.unmatched == ["IT"]  # Italy is no category of this fake: unassigned, never "Information Technology"
 
 
+def test_taxonomies_ignore_names_that_normalize_to_empty(tmp_path):
+    state = State(tmp_path)
+    state.set_fund("a", "Fund", [["1", "A", "0.5", ",", ", ,", ""],
+                                  ["2", "B", "0.5", "Narnia", "Mystery", ""]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "Fund", "currency": "EUR", "value": D(1)}])
+    fake, wf = _wf()
+    result = lookthrough.write_taxonomies(state, wf, depot)
+    assert result.unmatched == ["Mystery", "Narnia"]
+    assert result.deliberate == []
+    assert fake.assignments == []
+
+
+def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_path):
+    state = State(tmp_path)
+    state.set_fund("a", "Fund", [["1", "A", "0.5", "USA", "IT", ""],
+                                 ["2", "B", "0.3", "", "", ""]])
+    lookthrough.set_status(state, "a", ff_regions=[["DE", "0.9"]], ff_sectors=[["Industrials", "0.9"]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "Fund", "currency": "EUR", "value": D(1)}])
+    fake, wf = _wf()
+    fake.assignments.append({"id": "user", "assetId": "a", "taxonomyId": "industries_gics",
+                             "categoryId": "20", "weight": 10000, "source": "MANUAL"})
+
+    result = lookthrough.write_taxonomies(state, wf, depot)
+    assert (result.written, result.manual) == (1, 1)
+    assert {(a["taxonomyId"], a["categoryId"], a["weight"], a["source"]) for a in fake.assignments} == {
+        ("regions", "country_US", 5000, "BROKERSYNC"), ("industries_gics", "20", 10000, "MANUAL")}
+    assert lookthrough.status(state, "a").get("from_finanzfluss", []) == []
+
+
 def test_a_run_writes_the_taxonomies_when_turned_on(tmp_path):
     from .fakes import FakeWealthfolio
     from .test_sync import setup
@@ -286,7 +332,7 @@ def test_the_fund_finder_gives_the_ter_and_a_fetch_keeps_it_with_its_source(tmp_
     state = State(tmp_path)
     depot = Depot(positions=[{"id": "a", "isin": "IE00B4L5Y983", "name": "iShares Other", "currency": "EUR",
                               "value": D(100)}])
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source._acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     s = sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     monkeypatch.setattr(s, "ter", lambda isin: D("0.0007"))
     lookthrough.update(state, depot, s)
@@ -372,7 +418,7 @@ def test_one_position_can_be_fetched_alone_and_lists_are_due_again_the_next_day(
         asked.append(isin)
         return lookthrough.parse(ISHARES_FULL)
 
-    monkeypatch.setattr(lookthrough, "_ucits", library)
+    monkeypatch.setattr("brokersync.ucits_source._acquire", library)
     state = State(tmp_path)
     assert lookthrough.update(state, depot, sources(lambda r: httpx.Response(404)), force=True,
                               only="IE00B5BMR087").fetched == 1
@@ -390,7 +436,7 @@ def test_safe_mode_still_refreshes_the_lists_but_contacts_no_broker(tmp_path, mo
     syncer.run()
     State(tmp_path).delete_meta(meta_keys.FUND("IE00B4L5Y983"))  # due again
     config_mod.update(tmp_path, lambda c: setattr(c, "sync_mode", "safe"))
-    monkeypatch.setattr(lookthrough, "_ucits", lambda *a: lookthrough.parse(ISHARES_FULL))
+    monkeypatch.setattr("brokersync.ucits_source._acquire", lambda *a: lookthrough.parse(ISHARES_FULL))
     syncer._fund_sources = lambda: sources(lambda r: httpx.Response(200, content=ISHARES_FULL))
     created = len(wf.created)
     assert syncer.run() == []  # no broker in safe mode

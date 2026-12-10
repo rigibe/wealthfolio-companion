@@ -29,6 +29,38 @@ def test_allocation_includes_fund_breakdowns_and_leaves_direct_holdings_unassign
     assert _allocation([], {}, {}, "country") == ([], Decimal(0))
 
 
+def test_allocation_preserves_names_cross_fund_countries_and_overweight_scaling():
+    from brokersync.web.routes.lookthrough import _allocation
+
+    positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(30)},
+                 {"id": "direct", "value": Decimal(20)}]
+    funds = {
+        "a": {"constituents": [["1", "Example Inc", "0.8", "", "IT", ""],
+                               ["2", "Other", "0.4", "United States", "Technology", ""]]},
+        "b": {"constituents": [["3", "Example Inc", "0.5", "US", "IT", ""],
+                               ["4", "Cash", "0.5", "Cash", "Other", ""]]},
+    }
+    status = {"a": {}, "b": {}, "direct": {}}
+    assert _allocation(positions, funds, status, "country") == (
+        [("US", Decimal(29) / 60), ("United States", Decimal(1) / 6)], Decimal("0.35"))
+    assert _allocation(positions, funds, status, "sector") == (
+        [("IT", Decimal(29) / 60), ("Technology", Decimal(1) / 6)], Decimal("0.35"))
+
+
+def test_allocation_selects_strictly_better_fallback_even_at_half_coverage():
+    from brokersync.web.routes.lookthrough import _allocation
+
+    positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(50)}]
+    funds = {"a": {"constituents": [["1", "One", "0.4", "DE", "IT", ""]]},
+             "b": {"constituents": [["2", "Two", "0.5", "FR", "Health", ""]]}}
+    status = {"a": {"ff_regions": [["US", "0.4"]], "ff_sectors": [["Tech", "0.8"]]},
+              "b": {"ff_regions": [["GB", "1"]], "ff_sectors": [["Other", "1"]]}}
+    assert _allocation(positions, funds, status, "country") == (
+        [("GB", Decimal("0.5")), ("DE", Decimal("0.2"))], Decimal("0.3"))
+    assert _allocation(positions, funds, status, "sector") == (
+        [("Tech", Decimal("0.4")), ("Health", Decimal("0.25"))], Decimal("0.35"))
+
+
 def test_upload_a_holdings_file_and_see_the_stock_added_up_with_the_direct_position(tmp_path):
     from brokersync.web.app import create_app
 

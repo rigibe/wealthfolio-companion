@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import combinations
 
+from . import exposure
+
 UNASSIGNED = ""  # key of what the funds' weights leave open
 
 
@@ -159,12 +161,8 @@ class Finding:
 
 
 def _by(rows: list[Exposure], attr: str) -> dict[str, Decimal]:
-    out: dict[str, Decimal] = {}
-    for r in rows:
-        # shortcut: names as the issuers write them ("United States" vs. "USA" stay apart); a table if it matters.
-        if r.key != UNASSIGNED and (name := getattr(r, attr).strip()):
-            out[name] = out.get(name, Decimal(0)) + r.share
-    return out
+    # Issuer names stay distinct; a company's first exposure supplies its details.
+    return exposure._interpret(((getattr(r, attr), r.share) for r in rows if r.key != UNASSIGNED), lambda name: name)
 
 
 def findings(holdings: list[Holding], limits: dict[str, Decimal], base: str,
