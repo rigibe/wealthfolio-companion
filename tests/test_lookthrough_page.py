@@ -100,15 +100,10 @@ def test_limits_are_checked_and_saved_and_a_risk_can_be_accepted(tmp_path):
     assert "So gewollt (1)" not in r.text
 
 
-def test_an_ishares_page_is_saved_only_when_it_is_one_and_fetching_needs_no_switch(tmp_path):
-    from brokersync import lookthrough
-
+def test_fetching_needs_no_switch_and_old_source_form_is_removed(tmp_path):
     client, token = _client(tmp_path)
     r = client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": "https://example.com/x"})
-    assert "keine Produktseite von iShares" in r.text
-    page = "https://www.ishares.com/de/privatanleger/de/produkte/251882/ishares-msci-world-ucits-etf-acc-fund"
-    client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": page})
-    assert lookthrough.status(State(tmp_path), FUND)["url"] == page
+    assert r.status_code == 404
     r = client.post("/lookthrough/fetch", data={"csrf": token})  # no switch: fetching is always on
     assert "Positionslisten geholt" in r.text
 
@@ -125,8 +120,9 @@ def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path)
     assert "bitte als Zahl angeben" in r.text and config_mod.load(tmp_path).cost_models == {}
     client.post("/lookthrough/costs", data={"csrf": token, "fake:fixed": "1", "fake:spread": "0,05"})
     assert config_mod.load(tmp_path).cost_models == {"fake": {"fixed": "1", "spread": "0.0005"}}
-    page = "https://www.ishares.com/de/privatanleger/de/produkte/123456/example-etf"
-    client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": page})  # shown: iShares'
+    from brokersync import lookthrough
+
+    lookthrough.set_status(State(tmp_path), FUND, source="iShares")
     r = client.post("/lookthrough/ter", data={"csrf": token, "asset_id": FUND, "ter": "2,5"})
     assert 'value="2,5"' in r.text and 'value="0,05"' in r.text and "von Hand" in r.text
     assert "Gesamtkostenquote unbekannt" not in r.text and "Verkauf heute geschätzt 1,00 EUR" in r.text
@@ -154,9 +150,10 @@ def test_a_funds_top_10_show_under_it_and_the_rest_only_on_request(tmp_path):
     assert "Example 00 Inc" in client.get("/lookthrough?top=all").text
 
 
-def test_every_fund_is_shown_with_the_reason_a_list_is_missing_and_stays_out_of_the_matrix(tmp_path):
+def test_every_fund_is_shown_with_the_reason_a_list_is_missing_and_stays_out_of_the_matrix(tmp_path, monkeypatch):
     from brokersync import lookthrough
 
+    monkeypatch.setattr(lookthrough, "ISHARES", {})
     client, token = _client(tmp_path)
     page = client.get("/lookthrough").text
     assert "0 ETFs durchleuchtet · 0 ohne Positionsliste · 1 Einzelwerte" in page  # its name says no fund
@@ -169,8 +166,8 @@ def test_every_fund_is_shown_with_the_reason_a_list_is_missing_and_stays_out_of_
     assert "0 ETFs durchleuchtet · 1 ohne Positionsliste · 0 Einzelwerte" in page
     assert f"<h3>{FUND}" in page and f"weil ihre Positionsliste noch fehlt: {FUND}." in page
     assert "Gesamt: Aktien über alle Positionen" not in page  # a fund without its list is never a row of its own
-    assert "Abruf fehlgeschlagen" in page and "iShares: HTTP 403" in page and "Fondsfinder: HTTP 403" in page
-    assert "produktliste#/?productView=all&amp;search=" in page and "<details open>" in page  # find it, paste it
+    assert "Abruf fehlgeschlagen" in page and "iShares: HTTP 403" in page
+    assert "/lookthrough/upload" in page and "<details open>" in page
     assert "0 Positionslisten geholt, 1 fehlgeschlagen" in page
     lookthrough.record(state, error="RuntimeError: kaputt")
     assert "Der Abruf ist abgebrochen: RuntimeError: kaputt" in client.get("/lookthrough").text
@@ -188,18 +185,6 @@ def test_the_overlap_of_two_funds_is_a_heatmap_and_no_sector_is_shown(tmp_path):
     assert heat.count('class="num heat-5">90</td>') == 2  # the same list twice: 90 % held twice, darkest
     assert heat.count('class="num self">') == 2 and '<th scope="row" title=' in heat
     assert '<th scope="col">Sektor</th>' not in page and "United States · IT" not in page
-
-
-def test_an_lgim_address_is_saved_and_anything_else_refused(tmp_path):
-    from brokersync import lookthrough
-
-    client, token = _client(tmp_path)
-    url = "https://fundcentres.lgim.com/srp/documents-id/00000000-0000-4000-8000-000000000000/Fundholdings.csv"
-    client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": url})
-    assert lookthrough.status(State(tmp_path), FUND)["url"] == url
-    page = client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND,
-                                                     "url": "https://example.com/x.csv"}).text
-    assert "keine Positionsliste von L&amp;G" in page and lookthrough.status(State(tmp_path), FUND)["url"] == url
 
 
 def test_a_fetch_going_on_shows_its_progress(tmp_path):

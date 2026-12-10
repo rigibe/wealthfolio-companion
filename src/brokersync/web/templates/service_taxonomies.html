@@ -5,18 +5,20 @@
 {% if written.deliberate %}<p class="muted">{{ _("Bewusst nicht zugeordnet (kein Land und keine Branche): {names}.", names=written.deliberate | join(", ")) }}</p>{% endif %}
 {% else %}<p class="muted">{{ _("Noch nichts in Wealthfolio eingetragen.") }}</p>{% endif %}
 {% if funds %}
-<details class="panel"><summary>{{ _("Quelle je Fonds ({n} ETFs)", n=funds | length) }}</summary>
-{% set SOURCE = {"lines": _("Liste des Anbieters"), "breakdown": _("Länderaufteilung des Anbieters"), "finanzfluss": _("Gesamtaufteilung des Fonds")} %}
+<details class="panel"><summary>{{ _("Quelle und Abdeckung je Fonds ({n} ETFs)", n=funds | length) }}</summary>
+{% set SOURCE = {"lines": _("Liste des Anbieters"), "breakdown": _("Länderaufteilung des Anbieters"), "finanzfluss": "Finanzfluss"} %}
 <div class="table"><table>
   <caption class="sr-only">{{ _("Quelle der Länder und Sektoren je Fonds") }}</caption>
   <thead><tr><th scope="col">{{ _("Fonds") }}</th><th scope="col">{{ _("Anbieter") }}</th><th scope="col">{{ _("Länder") }}</th><th scope="col">{{ _("Sektoren") }}</th></tr></thead>
   <tbody>
   {% for f in funds %}
   <tr><td data-label="{{ _('Fonds') }}">{{ f.name }}</td><td data-label="{{ _('Anbieter') }}">{{ f.issuer or "–" }}</td>
-    <td data-label="{{ _('Länder') }}">{{ SOURCE[f.countries] }}</td><td data-label="{{ _('Sektoren') }}">{{ SOURCE[f.sectors] }}</td></tr>
+    <td data-label="{{ _('Länder') }}"><strong>{% if f.countries_coverage is not none %}{{ _("{pct} % zugeordnet", pct=f.countries_coverage) }}{% else %}{{ _("Abdeckung nicht verfügbar") }}{% endif %}</strong><br>{{ SOURCE[f.countries] }}</td>
+    <td data-label="{{ _('Sektoren') }}"><strong>{% if f.sectors_coverage is not none %}{{ _("{pct} % zugeordnet", pct=f.sectors_coverage) }}{% else %}{{ _("Abdeckung nicht verfügbar") }}{% endif %}</strong><br>{{ SOURCE[f.sectors] }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>
+<p class="muted">{{ _("Die Abdeckung zeigt den in Wealthfolio zugeordneten Anteil, einschließlich eigener Zuordnungen. Der Rest ist nicht zugeordnet; dazu können Barmittel, Derivate oder Einträge ohne passende Kategorie gehören. Die Quelle bezeichnet die Daten des Dienstes, nicht unbedingt eigene Zuordnungen.") }}</p>
 </details>
 {% else %}<p class="muted">{{ _("Noch kein Fonds mit Positionsliste - siehe X-Ray.") }}</p>{% endif %}
 {% if classes and classes.named %}

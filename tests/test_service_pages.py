@@ -62,6 +62,7 @@ def test_run_now_runs_the_step_in_the_background_only_when_on(tmp_path):
     assert {a["categoryId"] for a in wf.assignments} == {"country_US", "country_DE", "45", "20"}
     page = client.get("/services/taxonomies").text
     assert "Zuletzt in Wealthfolio eingetragen" in page and "World" in page and "Liste des Anbieters" in page
+    assert page.count("90.0 % zugeordnet") == 2
 
     r = client.post("/services/isin/run", data={"csrf": token})  # on for an installation set up before
     assert "ISINs in Wealthfolio ergänzt" in r.text
@@ -72,6 +73,27 @@ def test_run_now_runs_the_step_in_the_background_only_when_on(tmp_path):
     assert "Ausgaben-Tracker aktualisiert" in r.text and wf.spending["accountIds"] == ["acc-cash"]
     assert "Vom Dienst in Wealthfolios Ausgaben-Tracker aufgenommen" in client.get("/services/spending").text
     assert client.post("/services/sync/run", data={"csrf": token}).status_code == 200  # no such action: a message
+
+
+def test_taxonomy_coverage_reads_current_manual_and_empty_assignments(tmp_path):
+    client, _, wf = _client(tmp_path)
+    State(tmp_path).set_fund(FUND, "World", LINES)
+    wf.assignments = [{"assetId": FUND, "taxonomyId": "regions", "categoryId": "country_US",
+                       "weight": 4321, "source": "MANUAL"}]
+    page = client.get("/services/taxonomies").text
+    assert "43.21 % zugeordnet" in page and "0.0 % zugeordnet" in page
+
+
+def test_taxonomies_name_finanzfluss_as_the_source(tmp_path):
+    import json
+
+    client, _, _ = _client(tmp_path)
+    state = State(tmp_path)
+    state.set_fund(FUND, "World", LINES)
+    state.set_meta(meta_keys.FUND(FUND), json.dumps({"from_finanzfluss": ["regions", "industries_gics"]}))
+    page = client.get("/services/taxonomies").text
+    assert page.count("Finanzfluss") == 2
+    assert "Gesamtaufteilung des Fonds" not in page
 
 
 def test_remove_needs_a_confirmation_and_takes_only_our_assignments(tmp_path):

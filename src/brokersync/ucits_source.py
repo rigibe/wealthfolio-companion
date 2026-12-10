@@ -29,6 +29,8 @@ class SafeTransport:
             with s._http.stream(method, url, params=params, json=json, headers=headers) as response:
                 if response.status_code == 429:
                     s.limited = "UCITS: zu viele Anfragen (HTTP 429)."
+                    self.error = lookthrough.SourceError(s.limited)
+                    raise self.error
                 if response.status_code >= 400 and response.status_code != 404:
                     self.error = lookthrough.SourceError(f"UCITS: HTTP {response.status_code}.")
                 data = bytearray()
