@@ -280,6 +280,18 @@ def test_german_country_and_sector_names_and_iso_codes_find_wealthfolios_categor
     assert r.unmatched == ["IT"]  # Italy is no category of this fake: unassigned, never "Information Technology"
 
 
+def test_taxonomies_ignore_names_that_normalize_to_empty(tmp_path):
+    state = State(tmp_path)
+    state.set_fund("a", "Fund", [["1", "A", "0.5", ",", ", ,", ""],
+                                  ["2", "B", "0.5", "Narnia", "Mystery", ""]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "Fund", "currency": "EUR", "value": D(1)}])
+    fake, wf = _wf()
+    result = lookthrough.write_taxonomies(state, wf, depot)
+    assert result.unmatched == ["Mystery", "Narnia"]
+    assert result.deliberate == []
+    assert fake.assignments == []
+
+
 def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_path):
     state = State(tmp_path)
     state.set_fund("a", "Fund", [["1", "A", "0.5", "USA", "IT", ""],

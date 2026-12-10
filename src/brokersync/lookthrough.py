@@ -930,11 +930,7 @@ def _bp(lines: list[list[str]], attr: int, categories: dict[str, str], unmatched
     aliases = {_norm(k): v for k, v in (COUNTRIES if attr == 3 else ALIASES).items()}
 
     def resolve(original: str) -> str | None:
-        name = _norm(original)
-        category = None if name in NO_CATEGORY else categories.get(aliases.get(name, name))
-        if category is None:
-            unmatched.add(original)
-        return category
+        return exposure._mapped_name(original, categories, aliases, NO_CATEGORY, unmatched)
 
     # Negative cash or derivative lines can push the rest above 100 %; Wealthfolio refuses more than 10000 bp.
     out = exposure._interpret(((line[attr], Decimal(line[2])) for line in lines if line[attr].strip()), resolve)
@@ -958,7 +954,7 @@ def _names(found: list[dict], counts) -> dict[str, str]:
 
 def _norm(name: str) -> str:
     """A category name as compared: lower case, without commas (SPDR: "Oil Gas & Consumable Fuels")."""
-    return " ".join(name.replace(",", " ").lower().split())
+    return exposure._category_name(name)
 
 
 def write_taxonomies(state: State, wf, depot: Depot) -> Written:
@@ -970,7 +966,7 @@ def write_taxonomies(state: State, wf, depot: Depot) -> Written:
     categories["regions"].update({c[len("country_"):].lower(): c for c in list(categories["regions"].values())})
     funds = state.funds()
     # A line without a country takes the one another issuer names for the same company (iShares names none).
-    known = {xray.plain(line[1]): line[3] for f in funds.values() for line in f["constituents"] if line[3]}
+    known = exposure._known_countries(funds, xray.plain)
     for p in depot.positions:
         fund, st = funds.get(p["id"]), status(state, p["id"])
         fallback = [["", "", w, code, "", ""] for code, w in st.get("ff_regions") or []] + [
@@ -998,7 +994,7 @@ def _display_allocation(positions: list[dict], funds: dict, status: dict,
     groups: dict[str, Decimal] = {}
     total = sum((p["value"] for p in positions), Decimal(0))
     unknown = total
-    known = {xray.plain(line[1]): line[3] for f in funds.values() for line in f["constituents"] if line[3]}
+    known = exposure._known_countries(funds, xray.plain)
     column = 3 if attr == "country" else 4
     for p in positions:
         st = status[p["id"]]
@@ -1024,16 +1020,13 @@ def _display_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
 
 
 def _display_name(name: str) -> str | None:
-    return None if _norm(name) in NO_CATEGORY else name
+    return exposure._display_name(name, NO_CATEGORY)
 
 
 def _lines(constituents: list[list[str]], st: dict, known: dict[str, str]) -> list[list[str]]:
     """A fund's lines for its taxonomies: the issuer's own breakdown of its countries first (iShares), else each
     line's country, else the one another fund's issuer names for that company."""
-    if breakdown := st.get("regions"):
-        return [[*line[:3], "", *line[4:]] for line in constituents] + [["", "", w, code, "", ""]
-                                                                         for code, w in breakdown]
-    return [[*line[:3], line[3] or known.get(xray.plain(line[1]), ""), *line[4:]] for line in constituents]
+    return exposure._fund_lines(constituents, st, known, xray.plain)
 
 
 def _write_asset(wf, asset_id: str, constituents: list[list[str]], categories: dict[str, dict[str, str]],
