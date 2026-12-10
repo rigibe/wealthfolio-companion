@@ -927,7 +927,7 @@ class Written:
 
 def _bp(lines: list[list[str]], attr: int, categories: dict[str, str], unmatched: set[str]) -> list[tuple[str, int]]:
     """Weight per category in basis points, rounded down; a name without a category stays out (unassigned)."""
-    out: dict[str, Decimal] = {}
+    matched: list[tuple[str, Decimal]] = []
     aliases = {_norm(k): v for k, v in (COUNTRIES if attr == 3 else ALIASES).items()}
     for line in lines:
         name = _norm(line[attr])
@@ -937,8 +937,9 @@ def _bp(lines: list[list[str]], attr: int, categories: dict[str, str], unmatched
         if category is None:
             unmatched.add(line[attr].strip())
             continue
-        out[category] = out.get(category, Decimal(0)) + Decimal(line[2])
+        matched.append((category, Decimal(line[2])))
     # Negative cash or derivative lines can push the rest above 100 %; Wealthfolio refuses more than 10000 bp.
+    out = exposure.grouped(matched)
     total = sum(out.values(), Decimal(0))
     scale = 1 / total if total > 1 else Decimal(1)
     return sorted((c, int(w * scale * 10000)) for c, w in out.items() if int(w * scale * 10000) >= 1)

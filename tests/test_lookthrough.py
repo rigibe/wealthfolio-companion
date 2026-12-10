@@ -280,6 +280,23 @@ def test_german_country_and_sector_names_and_iso_codes_find_wealthfolios_categor
     assert r.unmatched == ["IT"]  # Italy is no category of this fake: unassigned, never "Information Technology"
 
 
+def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_path):
+    state = State(tmp_path)
+    state.set_fund("a", "Fund", [["1", "A", "0.5", "USA", "IT", ""],
+                                 ["2", "B", "0.3", "", "", ""]])
+    lookthrough.set_status(state, "a", ff_regions=[["DE", "0.9"]], ff_sectors=[["Industrials", "0.9"]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "Fund", "currency": "EUR", "value": D(1)}])
+    fake, wf = _wf()
+    fake.assignments.append({"id": "user", "assetId": "a", "taxonomyId": "industries_gics",
+                             "categoryId": "20", "weight": 10000, "source": "MANUAL"})
+
+    result = lookthrough.write_taxonomies(state, wf, depot)
+    assert (result.written, result.manual) == (1, 1)
+    assert {(a["taxonomyId"], a["categoryId"], a["weight"], a["source"]) for a in fake.assignments} == {
+        ("regions", "country_US", 5000, "BROKERSYNC"), ("industries_gics", "20", 10000, "MANUAL")}
+    assert lookthrough.status(state, "a").get("from_finanzfluss", []) == []
+
+
 def test_a_run_writes_the_taxonomies_when_turned_on(tmp_path):
     from .fakes import FakeWealthfolio
     from .test_sync import setup
