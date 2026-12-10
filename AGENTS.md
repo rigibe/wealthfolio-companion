@@ -1,6 +1,20 @@
 # Wealthfolio Companion
 
-Read-only broker integrations fetch transactions and synchronize them, deduplicated, to a self-hosted Wealthfolio. The Python package is `brokersync`; the issue backlog is `waldonso2/wealthfolio-importer-addon`.
+Read-only broker integrations fetch transactions and synchronize them, deduplicated, to a self-hosted Wealthfolio. The Python package is `brokersync`; the issue backlog is `rigibe/wealthfolio-companion`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub at `rigibe/wealthfolio-companion`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the five default labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single-context repository. See `docs/agents/domain.md`.
 
 ## Essential safeguards
 

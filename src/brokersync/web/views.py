@@ -176,7 +176,7 @@ def broker_light(last: dict | None, reconcile: dict | None, unknown: int, gaps: 
 
 
 # Where an unknown booking is reported (#86): a new issue, pre-filled; the user reviews and sends it.
-REPORT_URL = "https://github.com/waldonso2/wealthfolio-companion/issues/new"
+REPORT_URL = "https://github.com/rigibe/wealthfolio-companion/issues/new"
 
 
 def report_url(event: dict, broker_label: str, version: str) -> str:
