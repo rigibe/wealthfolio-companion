@@ -58,7 +58,7 @@ def holdings(isin: str, issuer: str, *, transport: Any) -> tuple[Constituent, ..
     return lookthrough._usable(convert(fund), issuer)
 
 
-def acquire(sources: lookthrough.Sources, isin: str, issuer: str) -> tuple[Constituent, ...] | None:
+def _acquire(sources: lookthrough.Sources, isin: str, issuer: str) -> tuple[Constituent, ...] | None:
     """Interpret a library lookup together with errors observed by guarded transport."""
     transport = SafeTransport(sources)
     try:

@@ -10,17 +10,20 @@ from brokersync.lookthrough import Sources
 from brokersync.ucits_source import convert, holdings
 
 
+def _recorded_answer(recorded, request):
+    response = recorded.request(request.method, str(request.url.copy_with(query=None)),
+                                params=dict(request.url.params),
+                                json=json.loads(request.content) if request.content else None)
+    return httpx.Response(response.status, content=response.content, headers={"content-type": response.content_type})
+
+
 def test_recorded_amundi_fetch_through_guarded_transport(monkeypatch):
     recorded = recorded_transport()
     requests = []
 
     def answer(request):
         requests.append(str(request.url))
-        response = recorded.request(request.method, str(request.url.copy_with(query=None)),
-                                    params=dict(request.url.params),
-                                    json=json.loads(request.content) if request.content else None)
-        return httpx.Response(response.status, content=response.content,
-                              headers={"content-type": response.content_type})
+        return _recorded_answer(recorded, request)
 
     monkeypatch.setattr(lookthrough, "PAUSE", 0)
     sources = Sources(transport=httpx.MockTransport(answer))
@@ -44,11 +47,7 @@ def test_recorded_amundi_update_saves_holdings_and_metadata(tmp_path, monkeypatc
     def answer(request):
         if request.url.host == "www.finanzfluss.de":
             return httpx.Response(404)
-        response = recorded.request(request.method, str(request.url.copy_with(query=None)),
-                                    params=dict(request.url.params),
-                                    json=json.loads(request.content) if request.content else None)
-        return httpx.Response(response.status, content=response.content,
-                              headers={"content-type": response.content_type})
+        return _recorded_answer(recorded, request)
 
     monkeypatch.setattr(lookthrough, "PAUSE", 0)
     state = State(tmp_path)
@@ -91,11 +90,7 @@ def test_incomplete_recorded_update_keeps_saved_holdings(tmp_path, monkeypatch):
     def answer(request):
         if request.url.host == "www.finanzfluss.de":
             return httpx.Response(404)
-        response = recorded.request(request.method, str(request.url.copy_with(query=None)),
-                                    params=dict(request.url.params),
-                                    json=json.loads(request.content) if request.content else None)
-        return httpx.Response(response.status, content=response.content,
-                              headers={"content-type": response.content_type})
+        return _recorded_answer(recorded, request)
 
     monkeypatch.setattr(lookthrough, "PAUSE", 0)
     state = State(tmp_path)

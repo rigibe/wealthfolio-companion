@@ -162,8 +162,7 @@ class Finding:
 
 def _by(rows: list[Exposure], attr: str) -> dict[str, Decimal]:
     # Issuer names stay distinct; a company's first exposure supplies its details.
-    return exposure.grouped((name, r.share) for r in rows
-                            if r.key != UNASSIGNED and (name := getattr(r, attr).strip()))
+    return exposure._interpret(((getattr(r, attr), r.share) for r in rows if r.key != UNASSIGNED), lambda name: name)
 
 
 def findings(holdings: list[Holding], limits: dict[str, Decimal], base: str,

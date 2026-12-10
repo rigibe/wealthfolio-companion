@@ -550,10 +550,10 @@ class Sources:
 
 def fetch(sources: Sources, isin: str, *, by: str = "") -> tuple[tuple[Constituent, ...], str]:
     """Fetch holdings through the UCITS library for supported issuers, by ISIN."""
-    from .ucits_source import acquire
+    from .ucits_source import _acquire
 
     sources.note = ""
-    if by in UCITS_ISSUERS and valid_isin(isin) and (lines := acquire(sources, isin, by)):
+    if by in UCITS_ISSUERS and valid_isin(isin) and (lines := _acquire(sources, isin, by)):
         return lines, by
     raise NoSource(isin)
 
@@ -927,21 +927,18 @@ class Written:
 
 def _bp(lines: list[list[str]], attr: int, categories: dict[str, str], unmatched: set[str]) -> list[tuple[str, int]]:
     """Weight per category in basis points, rounded down; a name without a category stays out (unassigned)."""
-    matched: list[tuple[str, Decimal]] = []
     aliases = {_norm(k): v for k, v in (COUNTRIES if attr == 3 else ALIASES).items()}
-    for line in lines:
-        name = _norm(line[attr])
-        if not name:
-            continue
+
+    def resolve(original: str) -> str | None:
+        name = _norm(original)
         category = None if name in NO_CATEGORY else categories.get(aliases.get(name, name))
         if category is None:
-            unmatched.add(line[attr].strip())
-            continue
-        matched.append((category, Decimal(line[2])))
+            unmatched.add(original)
+        return category
+
     # Negative cash or derivative lines can push the rest above 100 %; Wealthfolio refuses more than 10000 bp.
-    out = exposure.grouped(matched)
-    total = sum(out.values(), Decimal(0))
-    scale = 1 / total if total > 1 else Decimal(1)
+    out = exposure._interpret(((line[attr], Decimal(line[2])) for line in lines if line[attr].strip()), resolve)
+    scale = 1 / exposure._scale(out)
     return sorted((c, int(w * scale * 10000)) for c, w in out.items() if int(w * scale * 10000) >= 1)
 
 
@@ -1009,13 +1006,10 @@ def _display_allocation(positions: list[dict], funds: dict, status: dict,
         lines = _lines(fund["constituents"], st, known) if fund else []
         primary = _display_lines(lines, column)
         fallback = {name: Decimal(weight) for name, weight in st.get("ff_regions" if column == 3 else "ff_sectors", [])}
-        fallback = {name: weight for name, weight in fallback.items()
-                    if name and _norm(name) not in NO_CATEGORY and weight > 0}
+        fallback = exposure._interpret(fallback.items(), _display_name, positive=True, strip=False)
         # Preserve the display's historical comparison of fractional weights with the basis-point threshold.
-        selected = primary
-        if sum(primary.values()) < FALLBACK_BELOW and sum(fallback.values()) > sum(primary.values()):
-            selected = fallback
-        scale = max(Decimal(1), sum(selected.values()))
+        selected, _ = exposure._select(primary, fallback, Decimal(FALLBACK_BELOW))
+        scale = exposure._scale(selected)
         for name, weight in selected.items():
             value = p["value"] * weight / scale
             groups[name] = groups.get(name, Decimal(0)) + value
@@ -1025,9 +1019,12 @@ def _display_allocation(positions: list[dict], funds: dict, status: dict,
 
 
 def _display_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
-    return exposure.grouped((name, weight) for line in lines
-                            if (name := line[column].strip()) and _norm(name) not in NO_CATEGORY
-                            and (weight := Decimal(line[2])) > 0)
+    return exposure._interpret(((line[column], Decimal(line[2])) for line in lines if line[column].strip()),
+                               _display_name, positive=True)
+
+
+def _display_name(name: str) -> str | None:
+    return None if _norm(name) in NO_CATEGORY else name
 
 
 def _lines(constituents: list[list[str]], st: dict, known: dict[str, str]) -> list[list[str]]:
@@ -1047,7 +1044,9 @@ def _write_asset(wf, asset_id: str, constituents: list[list[str]], categories: d
         column = 3 if attr == "country" else 4
         new = _bp(constituents, column, categories[tax], unmatched)
         alt = _bp(fallback or [], column, categories[tax], unmatched)  # Finanzfluss' breakdown of the whole fund
-        if sum(w for _, w in new) < FALLBACK_BELOW and sum(w for _, w in alt) > sum(w for _, w in new):
+        _, selected = exposure._select({c: Decimal(w) for c, w in new}, {c: Decimal(w) for c, w in alt},
+                                       Decimal(FALLBACK_BELOW))
+        if selected:
             new, used = alt, [*used, tax]  # the issuer's list names too little: the last resort
         current = [a for a in existing if a.get("taxonomyId") == tax]
         if any(str(a.get("source", "")).upper() not in ("AUTO", SOURCE) for a in current):

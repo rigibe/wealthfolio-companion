@@ -91,10 +91,7 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
-def _allocation(positions: list[dict], funds: dict, status: dict,
-                attr: str) -> tuple[list[tuple[str, Decimal]], Decimal]:
-    """Display allocation, including the unassigned share."""
-    return lookthrough._display_allocation(positions, funds, status, attr)
+_allocation = lookthrough._display_allocation  # retained for callers of the existing route helper
 
 
 def read_soon(request: Request, ctx: AppContext) -> None:
