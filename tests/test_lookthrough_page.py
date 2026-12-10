@@ -1,5 +1,7 @@
 """The page *Durchschau* (waldonso2/wealthfolio-importer-addon#139): positions, holdings file upload, top stocks."""
 
+from decimal import Decimal
+
 from fastapi.testclient import TestClient
 
 from brokersync.state import State
@@ -14,6 +16,17 @@ STOCK = "US0378331005"
 # Fabricated holdings file of the fake broker's fund: the stock at 20 %, 10 % left open.
 FILE = (f"ISIN,Name,Country,Sector,Weight (%)\n{STOCK},Example Inc,United States,IT,20\n"
         "US5949181045,Other Corp,United States,IT,70\n")
+
+
+def test_allocation_includes_fund_breakdowns_and_leaves_direct_holdings_unassigned():
+    from brokersync.web.routes.lookthrough import _allocation
+
+    positions = [{"id": "fund", "value": Decimal(80)}, {"id": "stock", "value": Decimal(20)}]
+    funds = {"fund": {"constituents": [["a", "Example", "0.2", "US", "IT", ""]]}}
+    status = {"fund": {"regions": [["DE", "0.75"]], "ff_sectors": [["Technology", "0.8"]]}, "stock": {}}
+    assert _allocation(positions, funds, status, "country") == ([('DE', Decimal('0.60'))], Decimal('0.40'))
+    assert _allocation(positions, funds, status, "sector") == ([('Technology', Decimal('0.64'))], Decimal('0.36'))
+    assert _allocation([], {}, {}, "country") == ([], Decimal(0))
 
 
 def test_upload_a_holdings_file_and_see_the_stock_added_up_with_the_direct_position(tmp_path):
@@ -43,6 +56,8 @@ def test_upload_a_holdings_file_and_see_the_stock_added_up_with_the_direct_posit
     assert "Example Inc" in first and "60,00 %" in first and "<strong>6,00</strong>" in first
     assert '">1,00</td>' in first and 'data-label="direkt">5,00</td>' in first
     assert "Nicht zugeordnet (Bargeld, Derivate, Rest der Gewichte): 5,00 %" in r.text
+    assert "Länder und Sektoren" in r.text and "Schreiben nach Wealthfolio konfigurieren" in r.text
+    assert "United States" in r.text and "45,00 %" in r.text and "55,00 %" in r.text
 
 
 def test_upload_is_refused_for_an_unknown_position_and_a_file_without_weights(tmp_path):

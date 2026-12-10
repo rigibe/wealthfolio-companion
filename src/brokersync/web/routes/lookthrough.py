@@ -91,6 +91,43 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
+def _allocation(positions: list[dict], funds: dict, status: dict,
+                attr: str) -> tuple[list[tuple[str, Decimal]], Decimal]:
+    """Weight each fund's own breakdown, without assigning missing data to other holdings."""
+    groups: dict[str, Decimal] = {}
+    total = sum((p["value"] for p in positions), Decimal(0))
+    unknown = total
+    known = {xray.plain(line[1]): line[3] for f in funds.values() for line in f["constituents"] if line[3]}
+    column = 3 if attr == "country" else 4
+    for p in positions:
+        st = status[p["id"]]
+        fund = funds.get(p["id"])
+        lines = lookthrough._lines(fund["constituents"], st, known) if fund else []
+        primary = _allocation_lines(lines, column)
+        fallback = {name: Decimal(weight) for name, weight in st.get("ff_regions" if column == 3 else "ff_sectors", [])}
+        fallback = {name: weight for name, weight in fallback.items()
+                    if name and lookthrough._norm(name) not in lookthrough.NO_CATEGORY and weight > 0}
+        selected = primary
+        if sum(primary.values()) < lookthrough.FALLBACK_BELOW and sum(fallback.values()) > sum(primary.values()):
+            selected = fallback
+        scale = max(Decimal(1), sum(selected.values()))
+        for name, weight in selected.items():
+            value = p["value"] * weight / scale
+            groups[name] = groups.get(name, Decimal(0)) + value
+            unknown -= value
+    return (sorted(((name, value / total) for name, value in groups.items()), key=lambda item: -item[1]),
+            unknown / total if total else Decimal(0))
+
+
+def _allocation_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
+    groups: dict[str, Decimal] = {}
+    for line in lines:
+        name, weight = line[column].strip(), Decimal(line[2])
+        if name and lookthrough._norm(name) not in lookthrough.NO_CATEGORY and weight > 0:
+            groups[name] = groups.get(name, Decimal(0)) + weight
+    return groups
+
+
 def read_soon(request: Request, ctx: AppContext) -> None:
     """The depot's positions read again in the background when older than ``READ_SECONDS``."""
     if time.time() - ctx.depot_at > READ_SECONDS:
@@ -128,6 +165,8 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
         matrix_open="top" in request.query_params, full=fund if fund in funds else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
+        allocations=[(N_("Länder"), _allocation(depot.positions, funds, status, "country")),
+                     (N_("Sektoren"), _allocation(depot.positions, funds, status, "sector"))],
         more_funds=len(with_list) > COLUMNS, count=len(stocks),
         largest={k: sorted(f["constituents"], key=lambda c: -Decimal(c[2])) for k, f in funds.items()},
         countries={k: any(c[3] for c in f["constituents"]) for k, f in funds.items()},  # iShares' file names none

@@ -54,6 +54,22 @@
 </details></div>
 {% endif %}
 
+{% if positions %}
+<div class="card"><details class="panel"><summary><h2>{{ _("Länder und Sektoren") }}</h2></summary>
+  <p>{{ _("Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls aus Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Namen verschiedener Anbieter können getrennt erscheinen; Wealthfolios eigene Zuordnungen sind hier nicht enthalten.") }}</p>
+  <p><a href="/services/taxonomies">{{ _("Schreiben nach Wealthfolio konfigurieren") }}</a></p>
+  {% for title, (groups, unknown) in allocations %}
+  <h3>{{ _(title) }}</h3>
+  <div class="table"><table>
+    <caption class="sr-only">{{ _(title) }}</caption>
+    <thead><tr><th scope="col">{{ _("Was") }}</th><th scope="col">{{ _("Anteil am Depot") }}</th></tr></thead>
+    <tbody>{% for name, share in groups %}<tr><td data-label="{{ _('Was') }}">{{ name }}</td><td data-label="{{ _('Anteil am Depot') }}">{{ pct(share) }}</td></tr>{% endfor %}
+    <tr><td data-label="{{ _('Was') }}">{{ _("Nicht zugeordnet") }}</td><td data-label="{{ _('Anteil am Depot') }}">{{ pct(unknown) }}</td></tr></tbody>
+  </table></div>
+  {% endfor %}
+</details></div>
+{% endif %}
+
 {% if fund_list | length > 1 %}
 <div class="card"><details class="panel"><summary><h2>{{ _("Wie sich die ETFs überschneiden") }}</h2></summary>
   <div class="table heat" tabindex="0" role="region" aria-label="{{ _('Wie sich die ETFs überschneiden') }}"><table>

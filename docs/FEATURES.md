@@ -16,6 +16,8 @@ The **Check** page also shows imported bookings that have disappeared from Wealt
 
 The **X-Ray** page in the main menu shows the stocks held inside your ETFs and how they combine with your directly held stocks, across all Wealthfolio accounts:
 
+Its countries and sectors section also shows portfolio shares from fund holdings and whole-fund breakdowns, with a Finanzfluss fallback where coverage is low. Individual securities and missing information remain unassigned; Wealthfolio's own assignments are not included, and provider names can appear separately. Writing classifications to Wealthfolio remains optional and is configured under *Services → Countries & sectors*.
+
 - **Overall:** each stock appears once, with its euro value inside each ETF (one column for each of the four largest ETFs, the rest combined under “other ETFs”), direct holdings, total value and portfolio share. It initially shows the top 10. Anything not represented in holdings lists (cash, derivatives) is shown as “unassigned”; no extrapolation is performed.
 - Choose to show the top 10, 25, 50, 100, or all stocks.
 - Each card (Overall, *How the ETFs overlap*, and ETFs) is folded until opened, and each ETF inside a card can be expanded. An expanded ETF initially shows its ten largest holdings; click to load the full list only when needed, keeping large ETFs fast. Each ETF links to its page at Finanzfluss (finanzfluss.de, opened by your browser; the service sends nothing there).
