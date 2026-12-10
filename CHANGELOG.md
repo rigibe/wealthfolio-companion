@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0b22
 
 - Show country and sector exposure alongside X-Ray, including unassigned shares; writing classifications remains optional.
 
