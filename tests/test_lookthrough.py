@@ -219,6 +219,23 @@ FUND_LINES = [["US0000000002", "A", "0.5", "USA", "Information Technology", "USD
               ["XX0000000001", "C", "0.15", "Narnia", "Software & Services", "EUR"]]
 
 
+def test_risk_findings_use_constituents_not_fund_breakdowns_or_fallbacks(tmp_path):
+    from brokersync import xray
+
+    state = State(tmp_path)
+    state.set_fund("a", "Fund A", [["~A", "Example Inc", "0.6", "", "IT", ""],
+                                  ["~B", "Other", "0.2", "US", "", ""]])
+    state.set_fund("b", "Fund B", [["US0000000002", "Example Inc.", "0.8", "DE", "Health", ""]])
+    lookthrough.set_status(state, "a", regions=[["FR", "1"]], ff_sectors=[["Tech", "1"]])
+    depot = Depot(positions=[{"id": "a", "isin": "", "name": "A", "currency": "EUR", "value": D(50)},
+                             {"id": "b", "isin": "", "name": "B", "currency": "EUR", "value": D(25)},
+                             {"id": "direct", "isin": "", "name": "Direct", "currency": "EUR", "value": D(25)}])
+    limits = {**xray.LIMITS, "country": D("0.09"), "sector": D("0.09")}
+    found = xray.findings(lookthrough.holdings(state, depot), limits, "EUR")
+    assert [(f.key, f.value) for f in found if f.kind in ("country", "sector")] == [
+        ("country:US", D("0.1")), ("sector:IT", D("0.5"))]
+
+
 def test_countries_and_sectors_go_into_wealthfolio_without_touching_the_users_own(tmp_path):
     state = State(tmp_path)
     state.set_fund("a-world", "World", FUND_LINES)
