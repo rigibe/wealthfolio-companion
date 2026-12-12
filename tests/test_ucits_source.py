@@ -3,11 +3,13 @@ from decimal import Decimal
 
 import httpx
 import pytest
+from ucits_etf_issuer_holdings.errors import FundNotFound
+from ucits_etf_issuer_holdings.http import Response
 from ucits_etf_issuer_holdings.testing import recorded_transport
 
 from brokersync import lookthrough
 from brokersync.lookthrough import Sources
-from brokersync.ucits_source import convert, holdings
+from brokersync.ucits_source import convert, holdings, invesco_holdings
 
 
 def _recorded_answer(recorded, request):
@@ -239,9 +241,12 @@ def test_library_reads_supported_issuer(monkeypatch, issuer, isin):
     expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
     sources = Sources(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda isin, issuer, **kw: expected)
+    monkeypatch.setattr("brokersync.ucits_source.invesco_holdings", lambda isin, **kw: (expected, "index"))
     assert lookthrough.fetch(sources, isin, by=issuer) == (expected, issuer)
-    if issuer in {"Amundi", "Invesco"}:
+    if issuer == "Amundi":
         assert sources.note == "fund_holdings"
+    if issuer == "Invesco":  # an index list is the exposure, not a basket: no fund_holdings note
+        assert sources.note == ""
     sources.close()
 
 
@@ -277,6 +282,7 @@ def test_library_is_the_only_automatic_holdings_source(monkeypatch, issuer, isin
     expected = (lookthrough.Constituent("A", "Example", Decimal("0.9"), "US", "", ""),)
     sources = Sources(transport=httpx.MockTransport(lambda request: pytest.fail("legacy source was contacted")))
     monkeypatch.setattr("brokersync.ucits_source.holdings", lambda *a, **k: expected)
+    monkeypatch.setattr("brokersync.ucits_source.invesco_holdings", lambda *a, **k: (expected, "index"))
     assert lookthrough.fetch(sources, isin, by=issuer) == (expected, issuer)
     sources.close()
 
@@ -303,6 +309,100 @@ def test_rate_limit_stops_following_library_requests():
         with pytest.raises(lookthrough.SourceError, match="429"):
             transport.request("GET", "https://www.ishares.com/test")
     assert len(calls) == 1
+    sources.close()
+
+
+def _rows(*pairs):
+    return [{"name": name, "isin": "", "weight": weight} for name, weight in pairs]
+
+
+INDEX_ROWS = _rows(("Alpha", 40), ("Beta", 20), ("Gamma", 15), ("Delta", 10), ("Epsilon", 5), ("Zeta", 5))
+FUND_ROWS = _rows(("Basket A", 50), ("Basket B", 20), ("Basket C", 15), ("Basket D", 10), ("Basket E", 5))
+
+
+def _invesco_transport(pages):
+    """A transport answering the Invesco kinds from `pages` ({kind: (status, rows)}); records the kinds asked."""
+    calls = []
+
+    class Transport:
+        def request(self, method, url, **kw):
+            kind = url.rsplit("/", 1)[-1]
+            calls.append(kind)
+            status, rows = pages.get(kind, (404, None))
+            body = json.dumps({"effectiveDate": "2026-01-01", "holdings": rows or []}).encode()
+            return Response(status, body, "application/json", url)
+
+    return Transport(), calls
+
+
+def test_invesco_prefers_index_list_and_scales_percent():
+    transport, calls = _invesco_transport({"index": (200, INDEX_ROWS), "fund": (200, FUND_ROWS)})
+    lines, kind = invesco_holdings("IE00B3YCGJ38", transport=transport)
+    assert kind == "index"
+    assert calls == ["index"]  # the fund list is not even asked when the index list answers
+    assert lines[0].name == "Alpha"
+    assert lines[0].weight == Decimal("0.4")
+    assert sum(line.weight for line in lines) == Decimal("0.95")
+
+
+def test_invesco_falls_back_to_fund_list_when_index_is_missing():
+    transport, calls = _invesco_transport({"index": (404, None), "fund": (200, FUND_ROWS)})
+    lines, kind = invesco_holdings("IE00B3YCGJ38", transport=transport)
+    assert kind == "fund"
+    assert calls == ["index", "fund"]
+    assert lines[0].name == "Basket A"
+
+
+def test_invesco_falls_back_when_index_list_is_incomplete():
+    transport, _ = _invesco_transport({"index": (200, _rows(("Only", 5))), "fund": (200, FUND_ROWS)})
+    lines, kind = invesco_holdings("IE00B3YCGJ38", transport=transport)
+    assert kind == "fund"
+    assert lines[0].name == "Basket A"
+
+
+def test_invesco_drops_zero_weight_rows():
+    transport, _ = _invesco_transport({"index": (404, None),
+                                       "fund": (200, [*FUND_ROWS, {"name": "Empty", "weight": 0}])})
+    lines, _ = invesco_holdings("IE00B3YCGJ38", transport=transport)
+    assert [line.name for line in lines] == [row["name"] for row in FUND_ROWS]
+
+
+def test_invesco_unlisted_when_neither_list_answers():
+    transport, _ = _invesco_transport({})
+    with pytest.raises(FundNotFound):
+        invesco_holdings("IE00B3YCGJ38", transport=transport)
+
+
+def test_invesco_recorded_fund_list_is_the_fallback():
+    # the library's recording holds only holdings/fund (trimmed to 20 rows): index 404s there, the
+    # fund list is parsed as the fallback and then rejected as incomplete, like every other issuer
+    with pytest.raises(lookthrough.SourceError, match="20 Zeilen"):
+        holdings("IE000716YHJ7", "invesco", transport=recorded_transport())
+
+
+def test_fetch_invesco_index_list_carries_no_basket_note(monkeypatch):
+    def answer(request):
+        rows = INDEX_ROWS if request.url.path.endswith("/index") else FUND_ROWS
+        return httpx.Response(200, json={"holdings": rows})
+
+    sources = Sources(transport=httpx.MockTransport(answer))
+    lines, source = lookthrough.fetch(sources, "IE00B3YCGJ38", by="Invesco")
+    assert source == "Invesco"
+    assert lines[0].name == "Alpha"
+    assert sources.note == ""
+    sources.close()
+
+
+def test_fetch_invesco_fund_fallback_is_marked_as_fund_holdings():
+    def answer(request):
+        if request.url.path.endswith("/index"):
+            return httpx.Response(404)
+        return httpx.Response(200, json={"holdings": FUND_ROWS})
+
+    sources = Sources(transport=httpx.MockTransport(answer))
+    lines, _ = lookthrough.fetch(sources, "IE00B3YCGJ38", by="Invesco")
+    assert lines[0].name == "Basket A"
+    assert sources.note == "fund_holdings"
     sources.close()
 
 

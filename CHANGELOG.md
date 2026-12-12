@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Countries & sectors: a bond fund's Bloomberg sectors are no longer all "without a category".** A corporate issuer's Bloomberg sector (Banking, Communications, Consumer Cyclical, Healthcare, Electric, Basic Industry, …) now counts for its GICS sector, while the government-related and securitized sectors (Treasuries, Agency Fixed Rate, CMBS, Government Guaranteed, Hybrid Collateralized, …) - no GICS sector, as their issuer is a state or a pool of assets - stay unassigned on purpose and are listed apart as deliberately unassigned.
+- **Invesco synthetic ETFs now look through to their index.** X-Ray reads Invesco's index constituents first and the fund's own list only as a fallback (ADR 0001), instead of showing a swap fund's collateral basket as its exposure.
 
 ## 0.1.0b22
 
