@@ -7,7 +7,7 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PATH=/opt/companion-dev/bin:$PATH
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates shellcheck \
+    && apt-get install -y --no-install-recommends git ca-certificates gh shellcheck \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 1000 --shell /bin/bash developer \
     && python -m venv "$VIRTUAL_ENV"
