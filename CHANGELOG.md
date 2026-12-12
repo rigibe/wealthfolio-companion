@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Countries & sectors: a bond fund's Bloomberg sectors are no longer all "without a category".** A corporate issuer's Bloomberg sector (Banking, Communications, Consumer Cyclical, Healthcare, Electric, Basic Industry, …) now counts for its GICS sector, while the government-related and securitized sectors (Treasuries, Agency Fixed Rate, CMBS, Government Guaranteed, Hybrid Collateralized, …) - no GICS sector, as their issuer is a state or a pool of assets - stay unassigned on purpose and are listed apart as deliberately unassigned.
+
 ## 0.1.0b22
 
 - Show country and sector exposure alongside X-Ray, including unassigned shares; writing classifications remains optional.
