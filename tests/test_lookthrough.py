@@ -712,6 +712,44 @@ def test_cash_other_unknown_and_pseudo_codes_stay_unassigned_and_are_named_apart
     assert json.loads(state.meta(meta_keys.TAXONOMIES_LAST()))["deliberate"] == r.deliberate
 
 
+@pytest.mark.parametrize(("name", "sector"), [
+    ("Banking", "40"), ("Brokerage/Asset Managers/Exchanges", "40"), ("Finance Companies", "40"),
+    ("Financial Other", "40"), ("Insurance", "40"), ("Communications", "50"), ("Consumer Cyclical", "25"),
+    ("Consumer Non-Cyclical", "30"), ("Healthcare", "35"), ("Technology", "45"), ("Electric", "55"),
+    ("Natural Gas", "55"), ("Utility Other", "55"), ("Capital Goods", "20"), ("Transportation", "20"),
+    ("Industrial Other", "20"), ("Basic Industry", "15"), ("Reits", "60")])
+def test_bloomberg_bond_sectors_of_a_corporate_issuer_find_their_gics_sector(tmp_path, name, sector):
+    """A bond fund's holdings name Bloomberg's sectors (iShares): a corporate issuer's sector counts for the
+    GICS sector of its business (Banking for Financials, Basic Industry - chemicals, metals & mining, paper -
+    for Materials, REITs for Real Estate)."""
+    state = State(tmp_path)
+    state.set_fund("a-bond", "Bond", [["US0000000002", "A", "0.6", "US", name, "USD"]])
+    fake, wf = _wf()
+    fake.categories["industries_gics"] += [{"id": i, "name": n, "parentId": None} for i, n in (
+        ("15", "Materials"), ("25", "Consumer Discretionary"), ("30", "Consumer Staples"),
+        ("35", "Health Care"), ("40", "Financials"), ("50", "Communication Services"),
+        ("55", "Utilities"), ("60", "Real Estate"))]
+    depot = Depot(positions=[{"id": "a-bond", "isin": "", "name": "Bond", "currency": "EUR", "value": D(1)}])
+    r = lookthrough.write_taxonomies(state, wf, depot)
+    assert [(a["categoryId"], a["weight"]) for a in fake.assignments
+            if a["taxonomyId"] == "industries_gics"] == [(sector, 6000)]
+    assert r.unmatched == [] and r.deliberate == []
+
+
+def test_bloomberg_bond_sectors_without_a_gics_sector_stay_unassigned_on_purpose(tmp_path):
+    """Treasuries, agency and securitized bonds have no GICS sector (their issuer is a state or a pool of
+    assets): they are never given one and are named apart as deliberate, not as without a category."""
+    state = State(tmp_path)
+    names = ["Treasuries", "Agency Fixed Rate", "CMBS", "Government Guaranteed", "Hybrid Collateralized"]
+    state.set_fund("a-bond", "Bond", [[f"US000000000{n}", f"B{n}", "0.2", "US", name, "USD"]
+                                      for n, name in enumerate(names)])
+    fake, wf = _wf()
+    depot = Depot(positions=[{"id": "a-bond", "isin": "", "name": "Bond", "currency": "EUR", "value": D(1)}])
+    r = lookthrough.write_taxonomies(state, wf, depot)
+    assert [a for a in fake.assignments if a["taxonomyId"] == "industries_gics"] == []
+    assert r.unmatched == [] and r.deliberate == sorted(names)
+
+
 def test_a_fund_without_asset_class_gets_the_one_its_name_names_never_a_guessed_one(tmp_path):
     """wealthfolio-importer-addon#141: only Wealthfolio's own name rules, only with no asset class at all,
     as AUTO; everything else is listed for *Prüfung*."""

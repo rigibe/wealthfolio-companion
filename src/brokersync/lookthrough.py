@@ -873,6 +873,19 @@ ALIASES = {"communication": "communication services", "telecommunication service
            "airlines": "passenger airlines", "automobile components": "auto components",
            "ground transportation": "road & rail", "marine transportation": "marine",
            "personal care products": "personal products",
+           # Bloomberg's bond sectors (iShares bond funds name the sector of every holding so): a corporate
+           # issuer's sector by its business - Basic Industry is chemicals, metals & mining and paper
+           # (Materials), REITs are Real Estate in GICS; the government-related and securitized sectors
+           # further below are no GICS sector at all and stay unassigned (NO_CATEGORY)
+           "banking": "financials", "brokerage/asset managers/exchanges": "financials",
+           "finance companies": "financials", "financial other": "financials", "insurance": "financials",
+           "communications": "communication services", "consumer cyclical": "consumer discretionary",
+           "consumer non-cyclical": "consumer staples", "healthcare": "health care",
+           "technology": "information technology", "electric": "utilities", "natural gas": "utilities",
+           "utility other": "utilities", "other utility": "utilities",
+           "stranded cost utility": "utilities", "capital goods": "industrials",
+           "transportation": "industrials", "industrial other": "industrials",
+           "other industrial": "industrials", "basic industry": "materials", "reits": "real estate",
            # Finanzfluss' industries without a GICS sector of their own (#166): each to the GICS industry it
            # belongs to (rolled up to the sector) - waste management is Commercial Services & Supplies
            # (Industrials), education Diversified Consumer Services (Consumer Discretionary), agriculture
@@ -885,10 +898,20 @@ ALIASES = {"communication": "communication services", "telecommunication service
            "med. diagnostik & forschung": "life sciences tools & services",
            "unternehmensdienste": "commercial & professional services"}
 # Names that are no country or sector at all - cash, derivatives, "other", unknown, XE (no ISO code): never given
-# a category, and listed apart from the names Wealthfolio merely lacks a category for (#166).
+# a category, and listed apart from the names Wealthfolio merely lacks a category for (#166). The Bloomberg
+# bond sectors of government-related (treasuries, agencies, sovereigns, supranationals, local authorities) and
+# securitized (mortgage/covered collateralized, CMBS, whole business) bonds are no GICS sector either: their
+# issuer is a state or a pool of assets, not an industry - a bond fund's bulk stays unassigned on purpose.
 NO_CATEGORY = frozenset({"barmittel & derivate", "barmittel und/oder derivate", "cash und/oder derivate",
                          "cash and/or derivatives", "cash", "derivate", "derivatives", "other", "others", "sonstige",
-                         "andere", "unbekannt", "unknown", "xe", "-"})
+                         "andere", "unbekannt", "unknown", "xe", "-", "treasuries", "treasury",
+                         "agency fixed rate", "agency cmbs", "non-agency cmbs", "cmbs",
+                         "owned no guarantee", "government owned no guarantee", "government guaranteed",
+                         "government guarantee", "government sponsored", "local government",
+                         "local government guarantee", "local government no guarantee", "local authorities",
+                         "sovereign", "sovereigns", "supranational", "mortgage collateralized",
+                         "public sector collateralized", "hybrid collateralized", "covered other",
+                         "whole business"})
 # A country as ISO 3166-1 alpha-2, as Wealthfolio keys its regions (``country_US``): the issuers' spellings that
 # aren't Wealthfolio's English name - German ones (iShares' German download, DWS, VanEck) and English variants.
 # A two-letter code (Vanguard) is taken as it is. Names Wealthfolio has, in English, need no entry.
