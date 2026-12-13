@@ -20,7 +20,7 @@ import json
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import __version__, lookthrough, meta_keys
+from . import __version__, fund_snapshot, lookthrough, meta_keys
 from .lookthrough import Depot
 from .redact import redact
 from .state import State
@@ -72,13 +72,9 @@ def _part(asset_id: str, part: int, parts: int, lines: list) -> str:
     return _json({"schema": SCHEMA, "asset_id": asset_id, "part": part, "parts": parts, "lines": lines})
 
 
-def _source(st: dict) -> str:
-    if st.get("status") == "upload" or st.get("source") == "Upload":
-        return "upload"
-    return "saved_page" if st.get("url") else "issuer"
-
-
 def _ter_source(source: str) -> str | None:
+    """The contract's TER source for a snapshot fact's: the user's own and Finanzfluss' keep their names,
+    an issuer's TER is ``issuer``. (Only called with a TER the addon actually emits.)"""
     if not source:
         return None
     return {"manual": "manual", "Finanzfluss": "finanzfluss"}.get(source, "issuer")
@@ -91,8 +87,10 @@ class Built:
 
 
 def build(state: State, depot: Depot, isins: dict[str, str], generation: int) -> Built:
-    """The index and the parts of ``generation`` for the depot's positions (pure but for reading the state)."""
-    funds = state.funds()
+    """The index and the parts of ``generation`` for the depot's positions (pure but for reading the state).
+    Every per-position fact (issuer, list origin, TER and source, missing-list reason, the lines as
+    stored) comes from the fund snapshot; this module only shapes the frozen contract from them."""
+    snapshot = fund_snapshot.FundSnapshot(state, depot, isins)
     built = Built({"schema": SCHEMA, "generation": generation, "written_at": "", "service_version": __version__,
                    "base_currency": depot.base, "last_pass": {}, "isins": {}, "funds": {}, "missing": []})
     last = lookthrough.last_pass(state)
@@ -101,24 +99,22 @@ def build(state: State, depot: Depot, isins: dict[str, str], generation: int) ->
         isin = p.get("isin") or isins.get(p["id"], "")
         if isin:
             built.index["isins"][p["id"]] = isin
-        st = lookthrough.status(state, p["id"])
-        fund = funds.get(p["id"])
-        if fund is None:
-            if lookthrough.is_fund(p, st):
-                reason = st.get("error") or lookthrough._unknown(lookthrough.issuer(p, st), isin)
+        fact = snapshot.facts(p["id"])
+        if not fact.has_list:
+            if fact.is_fund:
                 built.index["missing"].append({"asset_id": p["id"], "name": p["name"], "isin": isin,
-                                               "reason": redact(reason)})
+                                               "reason": redact(fact.missing_reason or "")})
             continue
-        lines = fund["constituents"]
+        lines = [list(row) for row in fact.constituent_rows]
         h = asset_hash(p["id"])
         parts = _parts(p["id"], h, generation, lines)
         for i, value in enumerate(parts):
             built.parts[part_key(h, generation, i)] = value
-        ter, ter_source = lookthrough.ter(st)
         built.index["funds"][p["id"]] = {
-            "h": h, "name": p["name"], "isin": isin, "issuer": lookthrough.issuer(p, st) or None,
-            "fetched_at": fund["at"], "source": _source(st), "note": st.get("note"), "ter": str(ter) if ter else None,
-            "ter_source": _ter_source(ter_source) if ter else None, "lines": len(lines),
+            "h": h, "name": p["name"], "isin": isin, "issuer": fact.issuer or None,
+            "fetched_at": fact.fetched_at, "source": fact.list_origin.value, "note": fact.note,
+            "ter": str(fact.ter) if fact.ter else None,
+            "ter_source": _ter_source(fact.ter_source) if fact.ter else None, "lines": len(lines),
             "coverage": str(sum((Decimal(line[2]) for line in lines), Decimal(0))),
             "parts": len(parts), "sha256": digest(lines)}
     return built

@@ -18,50 +18,58 @@ FILE = (f"ISIN,Name,Country,Sector,Weight (%)\n{STOCK},Example Inc,United States
         "US5949181045,Other Corp,United States,IT,70\n")
 
 
-def _shown(positions, funds, status, attribute):
+def _shown(positions, funds, attribute):
     """The page's country/sector shares through the exposure module's display interpretation."""
     from brokersync import exposure
 
-    prepared = exposure.prepare(funds, status)
+    prepared = exposure.prepare(funds)
     return exposure.display(prepared, [(p["id"], p["value"]) for p in positions], attribute=attribute)
+
+
+def _fund(*lines, breakdown=(), ff_regions=(), ff_sectors=()):
+    from brokersync import exposure
+
+    return exposure.FundInput(
+        tuple(tuple(line) for line in lines), tuple(tuple(pair) for pair in breakdown),
+        tuple((name, Decimal(weight)) for name, weight in ff_regions),
+        tuple((name, Decimal(weight)) for name, weight in ff_sectors))
 
 
 def test_allocation_includes_fund_breakdowns_and_leaves_direct_holdings_unassigned():
     positions = [{"id": "fund", "value": Decimal(80)}, {"id": "stock", "value": Decimal(20)}]
-    funds = {"fund": {"constituents": [["a", "Example", "0.2", "US", "IT", ""]]}}
-    status = {"fund": {"regions": [["DE", "0.75"]], "ff_sectors": [["Technology", "0.8"]]}, "stock": {}}
-    assert _shown(positions, funds, status, "country") == ((('DE', Decimal('0.60')),), Decimal('0.40'))
-    assert _shown(positions, funds, status, "sector") == ((('Technology', Decimal('0.64')),), Decimal('0.36'))
-    assert _shown([], {}, {}, "country") == ((), Decimal(0))
+    funds = {"fund": _fund(["a", "Example", "0.2", "US", "IT", ""], breakdown=[["DE", "0.75"]],
+                           ff_sectors=[["Technology", "0.8"]])}
+    assert _shown(positions, funds, "country") == ((('DE', Decimal('0.60')),), Decimal('0.40'))
+    assert _shown(positions, funds, "sector") == ((('Technology', Decimal('0.64')),), Decimal('0.36'))
+    assert _shown([], {}, "country") == ((), Decimal(0))
 
 
 def test_allocation_preserves_names_cross_fund_countries_and_overweight_scaling():
     positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(30)},
                  {"id": "direct", "value": Decimal(20)}]
     funds = {
-        "a": {"constituents": [["1", "Example Inc", "0.8", "", "IT", ""],
-                               ["2", "Other", "0.4", "United States", "Technology", ""]]},
-        "b": {"constituents": [["3", "Example Inc", "0.5", "US", "IT", ""],
-                               ["4", "Cash", "0.5", "Cash", "Other", ""]]},
+        "a": _fund(["1", "Example Inc", "0.8", "", "IT", ""],
+                   ["2", "Other", "0.4", "United States", "Technology", ""]),
+        "b": _fund(["3", "Example Inc", "0.5", "US", "IT", ""],
+                   ["4", "Cash", "0.5", "Cash", "Other", ""]),
     }
-    status = {"a": {}, "b": {}, "direct": {}}
-    assert _shown(positions, funds, status, "country") == (
+    assert _shown(positions, funds, "country") == (
         (("US", Decimal(29) / 60), ("United States", Decimal(1) / 6)), Decimal("0.35"))
-    assert _shown(positions, funds, status, "sector") == (
+    assert _shown(positions, funds, "sector") == (
         (("IT", Decimal(29) / 60), ("Technology", Decimal(1) / 6)), Decimal("0.35"))
 
 
 def test_allocation_keeps_the_primary_at_half_coverage():
     positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(50)}]
-    funds = {"a": {"constituents": [["1", "One", "0.4", "DE", "IT", ""]]},
-             "b": {"constituents": [["2", "Two", "0.5", "FR", "Health", ""]]}}
-    status = {"a": {"ff_regions": [["US", "0.4"]], "ff_sectors": [["Tech", "0.8"]]},
-              "b": {"ff_regions": [["GB", "1"]], "ff_sectors": [["Other", "1"]]}}
+    funds = {"a": _fund(["1", "One", "0.4", "DE", "IT", ""], ff_regions=[["US", "0.4"]],
+                        ff_sectors=[["Tech", "0.8"]]),
+             "b": _fund(["2", "Two", "0.5", "FR", "Health", ""], ff_regions=[["GB", "1"]],
+                        ff_sectors=[["Other", "1"]])}
     # At exactly half coverage the issuer's own list wins in the country display, however complete the
     # fallback; below half (fund a's sector, 0.4) a strictly more complete fallback still wins.
-    assert _shown(positions, funds, status, "country") == (
+    assert _shown(positions, funds, "country") == (
         (("FR", Decimal("0.25")), ("DE", Decimal("0.2"))), Decimal("0.55"))
-    assert _shown(positions, funds, status, "sector") == (
+    assert _shown(positions, funds, "sector") == (
         (("Tech", Decimal("0.4")), ("Health", Decimal("0.25"))), Decimal("0.35"))
 
 
@@ -159,7 +167,7 @@ def test_fetching_needs_no_switch_and_old_source_form_is_removed(tmp_path):
     assert "Positionslisten geholt" in r.text
 
 
-def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path):
+def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path, seed_fund):
     from brokersync import config as config_mod
 
     client, token = _client(tmp_path)
@@ -171,9 +179,8 @@ def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path)
     assert "bitte als Zahl angeben" in r.text and config_mod.load(tmp_path).cost_models == {}
     client.post("/lookthrough/costs", data={"csrf": token, "fake:fixed": "1", "fake:spread": "0,05"})
     assert config_mod.load(tmp_path).cost_models == {"fake": {"fixed": "1", "spread": "0.0005"}}
-    from brokersync import lookthrough
 
-    lookthrough.set_status(State(tmp_path), FUND, source="iShares")
+    seed_fund(State(tmp_path), FUND, issuer="iShares")
     r = client.post("/lookthrough/ter", data={"csrf": token, "asset_id": FUND, "ter": "2,5"})
     assert 'value="2,5"' in r.text and 'value="0,05"' in r.text and "von Hand" in r.text
     assert "Gesamtkostenquote unbekannt" not in r.text and "Verkauf heute geschätzt 1,00 EUR" in r.text
@@ -201,17 +208,18 @@ def test_a_funds_top_10_show_under_it_and_the_rest_only_on_request(tmp_path):
     assert "Example 00 Inc" in client.get("/lookthrough?top=all").text
 
 
-def test_every_fund_is_shown_with_the_reason_a_list_is_missing_and_stays_out_of_the_matrix(tmp_path, monkeypatch):
-    from brokersync import lookthrough
+def test_every_fund_is_shown_with_the_reason_a_list_is_missing_and_stays_out_of_the_matrix(tmp_path, seed_fund,
+                                                                                                  monkeypatch):
+    from brokersync import fund_snapshot, lookthrough
 
-    monkeypatch.setattr(lookthrough, "ISHARES", {})
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
     client, token = _client(tmp_path)
     page = client.get("/lookthrough").text
     assert "0 ETFs durchleuchtet · 0 ohne Positionsliste · 1 Einzelwerte" in page  # its name says no fund
     assert f"<h3>{FUND}" not in page and "Kein ETF in Wealthfolio gefunden." in page
     state = State(tmp_path)
-    lookthrough.set_status(state, FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf", status="error",
-                           error="iShares: HTTP 403")
+    seed_fund(state, FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf", status="error",
+              error="iShares: HTTP 403")
     lookthrough.record(state, fetched=0, none=0, failed=1, finder="iShares-Fondsfinder: HTTP 403")
     page = client.get("/lookthrough").text
     assert "0 ETFs durchleuchtet · 1 ohne Positionsliste · 0 Einzelwerte" in page
