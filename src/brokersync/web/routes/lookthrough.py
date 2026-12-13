@@ -91,6 +91,21 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
+def _etf_coverage(facts, positions) -> xray.EtfCoverage:
+    """Each position's value and its list's stated weight sum for ``xray.etf_value_coverage`` (the pure
+    calculation): without a list the sum is ``None``, a fund is one with a list or by the snapshot's
+    fund-ness, and a synthetic basket list (``swap``/``fund_holdings``) is handed over as such, so it
+    counts towards neither sum."""
+    entries = []
+    for p in positions:
+        fact = facts[p["id"]]
+        entries.append(xray.EtfValue(
+            p["value"],
+            sum((c.weight for c in fact.constituents), Decimal(0)) if fact.has_list else None,
+            fact.has_list or fact.is_fund, fact.note in ("swap", "fund_holdings")))
+    return xray.etf_value_coverage(entries)
+
+
 def read_soon(request: Request, ctx: AppContext) -> None:
     """The depot's positions read again in the background when older than ``READ_SECONDS``."""
     if time.time() - ctx.depot_at > READ_SECONDS:
@@ -118,6 +133,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     positions = [(p["id"], p["value"]) for p in depot.positions]
     etfs = [p for p in depot.positions if facts[p["id"]].has_list or facts[p["id"]].is_fund]
     pending = [p for p in etfs if not facts[p["id"]].has_list]
+    etf_coverage = _etf_coverage(facts, depot.positions)
     # The matrix holds stocks only: a fund still without its list is named below it, never a row of its own.
     waiting = {p["isin"] or p["id"] for p in pending}
     stocks = [r for r in rows if r.key != xray.UNASSIGNED and r.key not in waiting]
@@ -140,6 +156,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
                    for k, fact in facts.items() if fact.has_list},
         unassigned=next((r for r in rows if r.key == xray.UNASSIGNED), None),
         names={h.id: h.name for h in holdings}, effective=xray.effective_count(rows), fund_list=with_list,
+        etf_coverage=etf_coverage,
         overlap={(a.id, b.id): xray.overlap(a, b) for a, b in combinations(with_list, 2)},
         own={h.id: xray.own_share(h, holdings) for h in with_list},
         risks=[f for f in found if f.key not in accepted], accepted=[f for f in found if f.key in accepted],

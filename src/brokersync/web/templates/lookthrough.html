@@ -29,7 +29,8 @@
 <div class="page-head"><h1>{{ _("X-Ray") }}</h1></div>
 <div class="card">
   <p>{{ _("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard).") }}</p>
-  {% if positions %}<p>{{ _("{funds} ETFs durchleuchtet · {open} ohne Positionsliste · {singles} Einzelwerte", funds=fund_list | length, open=pending | length, singles=singles) }}</p>{% endif %}
+  {% if positions %}<p>{{ _("{funds} ETFs durchleuchtet · {open} ohne Positionsliste · {singles} Einzelwerte", funds=fund_list | length, open=pending | length, singles=singles) }}</p>
+  <p>{% if etf_coverage.state == "ok" %}{{ _("ETF-Wertabdeckung: {share} des ETF-Werts ist durch Positionslisten vertreten.", share=pct(etf_coverage.share)) }}{% elif etf_coverage.state == "not_applicable" %}{{ _("ETF-Wertabdeckung: nicht anwendbar (keine ETFs).") }}{% else %}{{ _("ETF-Wertabdeckung: nicht verfügbar.") }}{% endif %}{% if etf_coverage.excluded == 1 %} {{ _("Eine synthetische Liste ({value} EUR) ist nicht gezählt.", value=etf_coverage.excluded_value | money) }}{% elif etf_coverage.excluded > 1 %} {{ _("{n} synthetische Listen ({value} EUR) sind nicht gezählt.", n=etf_coverage.excluded, value=etf_coverage.excluded_value | money) }}{% endif %}</p>{% endif %}
   {% if pending %}<p class="muted">{{ _("Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.", names=pending | map(attribute="name") | join(", ")) }}</p>{% endif %}
   {% if last.at %}<p class="muted">{{ _("Letzter Abruf {when}: {fetched} Positionslisten geholt, {failed} fehlgeschlagen.", when=last.at | local, fetched=last.fetched or 0, failed=last.failed or 0) }}</p>{% endif %}
   {% if last.error %}<p class="error" role="alert">{{ _("Der Abruf ist abgebrochen: {error}", error=last.error | redact) }}</p>{% endif %}

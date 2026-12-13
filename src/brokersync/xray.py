@@ -9,6 +9,13 @@ single stock (itself at weight 1). From them:
 - ``overlap``: how much of two holdings is the same (sum over companies of the smaller weight).
 - ``own_share``: the part of a holding no other holding brings.
 - ``effective_count``: 1 / sum of squared shares - how many equally weighted stocks the depot is worth.
+- ``etf_value_coverage``: the value-weighted represented portion of the ETF lists (separate from the
+  fund count): each ETF contributes its value times its list's stated weight sum, clamped to 0..1, so
+  an incomplete list counts only what it represents (never scaled up) and an overweight/rounded one
+  never more than itself. Direct holdings and cash are not ETFs and never enter. A synthetic basket
+  list (swap/fund holdings) is left out of both sums - its weight sum says nothing about index
+  coverage - and reported as excluded; without countable ETFs the share is unavailable, and without
+  ETFs at all not applicable, never a fabricated percentage.
 
 Companies are matched by ``Constituent.key`` (the ISIN, else what the source gives); lines of one fund
 with the same key (share classes) are added up. ``unify`` first gives a line without an ISIN (iShares files
@@ -20,6 +27,7 @@ stocks, cash above the deposit guarantee on one account, a cost rate above its l
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import combinations
@@ -112,6 +120,58 @@ def own_share(holding: Holding, others: list[Holding]) -> Decimal:
 def effective_count(rows: list[Exposure]) -> Decimal:
     squares = sum((r.share * r.share for r in rows if r.key != UNASSIGNED), Decimal(0))
     return 1 / squares if squares else Decimal(0)
+
+
+@dataclass(frozen=True)
+class EtfValue:
+    """One depot position for ``etf_value_coverage``: its value, its list's stated weight sum
+    (``None`` without a list) and whether it is an ETF at all / a synthetic basket list."""
+    value: Decimal
+    weight_sum: Decimal | None
+    is_etf: bool = True
+    synthetic: bool = False
+
+
+@dataclass(frozen=True)
+class EtfCoverage:
+    """``share`` of the countable ETF value a list represents (``None`` unless ``state`` is ``"ok"``;
+    ``"not_applicable"`` without ETFs, ``"unavailable"`` when no countable ETF value remains).
+    ``excluded``/``excluded_value``: the synthetic basket lists left out of both sums, count and value."""
+    share: Decimal | None
+    state: str
+    excluded: int = 0
+    excluded_value: Decimal = Decimal(0)
+
+
+def etf_value_coverage(entries: Iterable[EtfValue]) -> EtfCoverage:
+    """The value-weighted represented portion of the ETF lists, over every depot position handed in:
+    only ETFs count (direct holdings and cash excluded), a missing list contributes its value to the
+    denominator and nothing to the numerator, and every list's weight sum is clamped to 0..1 - an
+    incomplete list is never scaled up, an overweight/rounded one never counts more than the fund,
+    a negative sum nothing. A synthetic basket list contributes to neither sum (reported as excluded,
+    its positive value in ``excluded_value``); a position of zero or below contributes nothing. No
+    ETFs at all is ``not_applicable``; ETFs but no countable value (all synthetic, or none positive)
+    is ``unavailable`` - never a fabricated percentage."""
+    total = represented = Decimal(0)
+    excluded = 0
+    excluded_value = Decimal(0)
+    found = False
+    for entry in entries:
+        if not entry.is_etf:
+            continue
+        found = True
+        if entry.synthetic:
+            excluded += 1
+            excluded_value += max(entry.value, Decimal(0))
+        elif entry.value > 0:
+            total += entry.value
+            fraction = min(max(entry.weight_sum or Decimal(0), Decimal(0)), Decimal(1))
+            represented += entry.value * fraction
+    if not found:
+        return EtfCoverage(None, "not_applicable")
+    if total <= 0:
+        return EtfCoverage(None, "unavailable", excluded, excluded_value)
+    return EtfCoverage(represented / total, "ok", excluded, excluded_value)
 
 
 ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
