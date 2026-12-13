@@ -2,14 +2,15 @@
 {% block content %}
 <div class="page-head">
 <h1>{{ _("Dienste") }}</h1>
-<p class="muted">{{ _("Was der Service in dein Wealthfolio schreibt. Jeder Dienst lässt sich einzeln ein- und ausschalten.") }}</p>
+<p class="muted">{{ _("Zentrale Steuerung für alles, was in dein Wealthfolio schreibt oder veröffentlicht. Jeder Dienst lässt sich einzeln ein- und ausschalten; eingestellt wird er auf seiner eigenen Seite.") }}</p>
 </div>
 {% for s in services %}
 <div class="card service">
   <div class="grow">
     <h2>{{ _(s.name) }}</h2>
     <p class="muted">{{ _(s.text) }}{% if pending == s.key and not s.on %} · {{ _("schaltet sich ein, sobald die Einstellungen gespeichert sind") }}{% endif %}</p>
-    {% if s.key == "xray" and s.on and xray %}<p class="muted">{% if xray.ok %}{{ _("Zuletzt abgelegt: {when}", when=xray.at | local) }}{% else %}{{ _("Fehler: {error}", error=xray.error | redact) }}{% endif %}</p>{% endif %}
+    {# Companion's last write attempt only (xray-addon:status, #32): a skipped check wrote nothing new. #}
+    {% if s.key == "xray" and s.on and xray %}<p class="muted">{% if xray.unsupported %}<span class="error" role="alert">{{ _("Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.") }}{% if xray.at %} ({{ xray.at | local }}){% endif %}</span>{% elif xray.ok %}{{ _("Letzter Ablageversuch von Companion:") }} {% if xray.at %}{{ xray.at | local }}: {% endif %}{% if xray.skipped %}{{ _("unverändert – Companion hat nichts Neues geschrieben, weil die Listen gleich waren.") }}{% else %}{{ _("{written} geschrieben, {deleted} gelöscht.", written=xray.written or 0, deleted=xray.deleted or 0) }}{% endif %}{% else %}<span class="error" role="alert">{% if xray.at %}{{ _("am {when} fehlgeschlagen:", when=xray.at | local) }} {% endif %}{{ xray.error | redact }}</span>{% endif %}</p>{% endif %}
   </div>
   <a class="gear" href="{{ '/broker' if s.key == 'sync' else '/services/' ~ s.key }}" title="{{ _('Einstellungen: {name}', name=_(s.name)) }}" aria-label="{{ _('Einstellungen: {name}', name=_(s.name)) }}">{{ icon("gear") }}</a>
   <form method="post" action="/services/{{ s.key }}">

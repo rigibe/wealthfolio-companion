@@ -64,7 +64,6 @@ EN: dict[str, str] = {
     "Fehler: {error}": "Error: {error}",
     "legt die Fondslisten für das X-Ray-Addon in Wealthfolio ab; Beträge bleiben in Wealthfolio":
         "stores the funds' lists for the X-Ray addon in Wealthfolio; amounts stay in Wealthfolio",
-    "Zuletzt abgelegt: {when}": "Last stored: {when}",
     "Als Secret des Containers außerhalb von data/ (kein TPM): Wer das Volume und das Secret kopiert, kann die "
     "Daten öffnen - dagegen hilft die Master-Passphrase.":
         "As the container's secret outside data/ (no TPM): whoever copies the volume and the secret can open "
@@ -1009,6 +1008,7 @@ EN: dict[str, str] = {
         "Refresh",
     "Einrichtung: {done} von {total} erledigt":
         "Setup: {done} of {total} done",
+    "Einrichtung auf der Seite Broker ansehen": "View the setup on the Broker page",
     "erledigt":
         "done",
     "optional":
@@ -1354,6 +1354,16 @@ EN: dict[str, str] = {
         "{funds} ETFs looked through · {open} without a holdings list · {singles} single holdings"),
     "Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.": (
         "Not in the table because their holdings list is still missing: {names}."),
+    "ETF-Wertabdeckung (ohne synthetische Listen): {share} des gezählten ETF-Werts ist durch "
+    "Positionslisten vertreten.": (
+        "ETF value coverage (excluding synthetic lists): {share} of the counted ETF value is represented "
+        "by holdings lists."),
+    "ETF-Wertabdeckung: nicht anwendbar (keine ETFs).": "ETF value coverage: not applicable (no ETFs).",
+    "ETF-Wertabdeckung: nicht verfügbar.": "ETF value coverage: not available.",
+    "Eine synthetische Liste ({value} EUR) ist nicht gezählt.":
+        "One synthetic list ({value} EUR) is not counted.",
+    "{n} synthetische Listen ({value} EUR) sind nicht gezählt.":
+        "{n} synthetic lists ({value} EUR) are not counted.",
     ("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung "
      "er liefert."): ("Synthetic ETF (swap): the list is the fund's basket of securities, not the index whose "
                       "performance it delivers."),
@@ -1361,6 +1371,103 @@ EN: dict[str, str] = {
      "abgebildeten Index zeigen."): ("This list contains the fund's holdings. For synthetic ETFs it may show the "
                                       "substitute basket rather than the tracked index."),
     "Kein iShares-ETF in Wealthfolio gefunden.": "No iShares ETF found in Wealthfolio.",
+    # ── X-Ray summary and data quality (#30): operational errors are labelled "Betrieb:" apart from
+    # the financial findings; dates only where a separate fact is stored (error_at) ──
+    "Betrieb: Der Abruf ist abgebrochen: {error}": "Operations: the fetch stopped: {error}",
+    "Betrieb: {error}": "Operations: {error}",
+    "Zusammenfassung": "Summary",
+    "Wichtigste Expositionen": "Principal exposures",
+    "Noch keine Aktienexposition ist berechenbar.": "No stock exposure can be calculated yet.",
+    "Finanzielle Befunde: 1 aktives Klumpenrisiko.": "Financial findings: 1 active cluster risk.",
+    "Finanzielle Befunde: {n} aktive Klumpenrisiken.": "Financial findings: {n} active cluster risks.",
+    "Ein Befund ist als gewollt akzeptiert und nicht aktiv.":
+        "One finding is accepted as intended and not active.",
+    "{n} Befunde sind als gewollt akzeptiert und nicht aktiv.":
+        "{n} findings are accepted as intended and not active.",
+    "Klumpenrisiken ansehen": "View cluster risks",
+    "Unvollständige Analyse.": "Incomplete analysis.",
+    "Fehlende Befunde beweisen nicht, dass kein Risiko besteht.":
+        "Missing findings do not prove that there is no risk.",
+    "Ein ETF hat noch keine Positionsliste.": "One ETF has no holdings list yet.",
+    "{n} ETFs haben noch keine Positionsliste.": "{n} ETFs have no holdings list yet.",
+    "Betrieb: Die Positionen konnten nicht aus Wealthfolio gelesen werden.":
+        "Operations: the positions could not be read from Wealthfolio.",
+    "Die Positionen werden gerade gelesen.": "The positions are being read right now.",
+    "Betrieb: Der letzte Abruf ist abgebrochen.": "Operations: the last fetch stopped.",
+    "Der letzte Abruf ist für manche ETFs fehlgeschlagen; eine ältere Liste kann weiter verwendet werden.":
+        "The last fetch failed for some ETFs; an older list may still be used.",
+    "Mindestens eine Positionsliste deckt nur einen Teil des Fonds ab; der Rest bleibt nicht zugeordnet.":
+        "At least one holdings list covers only part of the fund; the rest stays unassigned.",
+    "Datenqualität: keine bekannten Lücken in den gespeicherten Listen.":
+        "Data quality: no known gaps in the stored lists.",
+    "Datenqualität und Positionslisten ansehen": "View data quality and holdings lists",
+    "Gesamtmatrix": "Overall matrix",
+    "ETF-Details und Kosten": "ETF details and costs",
+    "Datenqualität und Positionslisten": "Data quality and holdings lists",
+    "Pro ETF: woher seine Liste kommt, wann sie gespeichert wurde und was zuletzt geschah. Listen- und "
+    "Fehlschlagdatum stehen nur da, wenn sie getrennt gespeichert sind; eine ältere Liste bleibt nach "
+    "einem fehlgeschlagenen Abruf erhalten.":
+        "For each ETF: where its list comes from, when it was stored and what happened last. A list date and "
+        "a failure date are shown only when they are stored separately; an older list is kept after a failed "
+        "fetch.",
+    "Datenqualität der ETFs": "Data quality of the ETFs",
+    "Quelle": "Source",
+    "Liste gespeichert": "List stored",
+    "Letzter Ausgang": "Latest outcome",
+    "keine Liste": "no list",
+    "Fehlgeschlagen am {when}: {error}": "Failed on {when}: {error}",
+    "Fehlgeschlagen, ohne getrenntes Datum: {error}": "Failed, without a separate date: {error}",
+    "Upload und Details": "Upload and details",
+    "Keine ETFs: Für Einzelwerte braucht die Analyse keine Positionslisten.":
+        "No ETFs: single holdings need no holdings lists for the analysis.",
+    "X-Ray in Wealthfolio (optional)": "X-Ray in Wealthfolio (optional)",
+    "X-Ray auf dieser Seite ist Companions Analyse und läuft ohne das Addon. Der Dienst „X-Ray in Wealthfolio“ "
+    "ist optional: Er legt nur die in Companion verfügbaren Fondslisten zusätzlich in Wealthfolio ab, damit "
+    "das Addon sie dort lesen kann.":
+        "X-Ray on this page is Companion's analysis and runs without the addon. The “X-Ray in Wealthfolio” "
+        "service is optional: it only also stores the fund lists available in Companion in Wealthfolio so the "
+        "addon can read them there.",
+    "In Companion verfügbar:": "Available in Companion:",
+    "{with} ETFs mit Positionsliste, {without} ohne Positionsliste.":
+        "{with} ETFs with a holdings list, {without} without a holdings list.",
+    "Letzter Ablageversuch von Companion:": "Last attempt by Companion to store:",
+    "unverändert – Companion hat nichts Neues geschrieben, weil die Listen gleich waren.":
+        "unchanged – Companion wrote nothing new because the lists were the same.",
+    "{written} geschrieben, {deleted} gelöscht.": "{written} written, {deleted} deleted.",
+    "am {when} fehlgeschlagen:": "failed on {when}:",
+    "Der Dienst ist eingeschaltet, aber Companion hat noch keinen Ablageversuch gespeichert.":
+        "The service is on, but Companion has not yet saved a storing attempt.",
+    "Der Dienst ist ausgeschaltet, und Companion hat noch keinen Ablageversuch gespeichert.":
+        "The service is off, and Companion has not yet saved a storing attempt.",
+    "Zu sehen ist nur Companions Vermerk des letzten Versuchs – nicht, ob Wealthfolio die Daten noch enthält "
+    "oder das Addon sie gelesen hat.":
+        "All that is shown is Companion's record of the last attempt – not whether Wealthfolio still holds "
+        "the data or the addon has read it.",
+    "Dienst X-Ray in Wealthfolio einrichten oder verwalten": "Set up or manage the X-Ray in Wealthfolio service",
+    "Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls "
+    "aus Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Diese Anzeige verwendet die "
+    "Schreibweisen der Anbieter, wie sie in den Listen stehen; verschiedene Anbieter können getrennt "
+    "erscheinen, und sie ordnet die Namen nicht in Wealthfolios Kategorien ein. Deine eigenen Zuordnungen in "
+    "Wealthfolio sind hier nicht enthalten; sie können deshalb von dieser Anzeige abweichen. Erst der Dienst "
+    "Länder & Sektoren führt beim Schreiben gleichbedeutende Namen über Zuordnungen und Kategorien (Aliases) "
+    "zu Wealthfolios Kategorien zusammen und ersetzt dabei nur automatische und die eigenen Einträge des "
+    "Dienstes, nie deine eigenen.":
+        "Portfolio shares from holdings lists and whole-fund breakdowns; with low coverage, where applicable, "
+        "from Finanzfluss. Single holdings and missing information stay unmapped. This display uses the "
+        "providers' spellings as they appear in the lists; different providers can appear separately, and it "
+        "does not map the names into Wealthfolio's categories. Your own assignments in Wealthfolio are not "
+        "included here; they can therefore differ from this display. Only the Countries & Sectors service, "
+        "when writing, merges equivalent names via aliases and categories into Wealthfolio's categories, and "
+        "it replaces only automatic entries and the service's own entries, never yours.",
+    "Der Dienst ist eingeschaltet.": "The service is on.",
+    "Der Dienst ist ausgeschaltet.": "The service is off.",
+    "Die Positionen konnten nicht aus Wealthfolio gelesen werden.":
+        "The positions could not be read from Wealthfolio.",
+    "Abruf fehlgeschlagen: {error} Ein getrenntes Fehlschlagdatum ist nicht gespeichert.":
+        "Fetch failed: {error} A separate failure date is not stored.",
+    "Finanzielle Befunde über deinen Grenzen. Als gewollt akzeptierte Befunde stehen ausgeklappt unten und "
+    "sind nicht aktiv.":
+        "Financial findings above your limits. Findings accepted as intended are folded below and are not active.",
     "Die Positionen werden beim Öffnen der Seite aus Wealthfolio gelesen, höchstens alle 10 Minuten.":
         "The positions are read from Wealthfolio when the page opens, at most every 10 minutes.",
     "Automatisches Update": "Automatic update",
@@ -1579,9 +1686,7 @@ EN: dict[str, str] = {
     "Noch kein Broker mit Verrechnungskonto.": "No broker with a cash account yet.",
     "Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.":
         "Wealthfolio too old: the addon storage comes with Wealthfolio 3.11.0.",
-    "unverändert": "unchanged",
-    "{written} geschrieben, {deleted} gelöscht": "{written} written, {deleted} deleted",
-    "Noch nichts abgelegt.": "Nothing stored yet.",
+    "Noch kein Ablageversuch gespeichert.": "No storing attempt saved yet.",
     "{n} alte Einträge werden beim nächsten Mal gelöscht.": "{n} old entries are deleted next time.",
     "Fonds mit Liste: {n}": "Funds with a list: {n}",
     "Fonds ohne Liste": "Funds without a list",
@@ -1624,4 +1729,36 @@ EN: dict[str, str] = {
     "Noch kein Durchlauf.": "No pass yet.",
     "Verrechnungskonto in Wealthfolios Ausgaben-Tracker: Dienst Ausgaben-Tracker":
         "Cash account in Wealthfolio's spending tracker: service Spending tracker",
+    # Overview and services navigation (#31, spec #28)
+    "Was gerade Aufmerksamkeit braucht, kompakt - und wo es zu tun ist. Geschaltet, abgerufen oder geändert "
+    "wird auf den verlinkten Seiten.":
+        "What needs attention right now, compactly - and where to deal with it. Switching, fetching and changes "
+        "happen on the linked pages.",
+    "Braucht deine Aufmerksamkeit": "Needs your attention",
+    "Gerade kein Handlungsbedarf": "Nothing needs attention right now",
+    "Der Broker-Status konnte nicht gelesen werden.": "The broker status could not be read.",
+    "Auf der Seite Broker ausblenden": "Hide it on the page Brokers",
+    "Broker und ihr letzter Abruf": "Brokers and their last fetch",
+    "Details auf der Seite Broker": "Details on the page Brokers",
+    "Dienste, ihr Schaltzustand und was ihnen noch fehlt": "Services, their switch state and what they still lack",
+    "Was noch fehlt": "What is still missing",
+    "ein": "on",
+    "Dienste schalten und einstellen": "Switch and set up services",
+    "Die Positionen werden gerade gelesen. Die Seite X-Ray zeigt dann, ob eine Positionsliste fehlt.":
+        "The positions are being read. The X-Ray page will then show whether a holdings list is missing.",
+    "Die Positionen konnten nicht gelesen werden.": "The positions could not be read.",
+    "Ein Fonds ohne Positionsliste": "One fund without a holdings list",
+    "{n} Fonds ohne Positionsliste": "{n} funds without a holdings list",
+    "{with_list} von {total} Fonds mit Positionsliste": "{with_list} of {total} funds with a holdings list",
+    "Kein ETF im gelesenen Depot gefunden.": "No ETF found in the depot that was read.",
+    "Seite X-Ray öffnen": "Open the X-Ray page",
+    "Passwort gespeichert. Die Übersicht zeigt, was noch einzurichten ist.":
+        "Password saved. The overview shows what still needs setting up.",
+    " Der Abgleich wird beim nächsten Abruf neu berechnet - auf der Seite Broker bei {label} „Jetzt abrufen“ "
+    "klicken.":
+        " The comparison is recomputed at the next fetch - click “Fetch now” for {label} on the page Brokers.",
+    "Zentrale Steuerung für alles, was in dein Wealthfolio schreibt oder veröffentlicht. Jeder Dienst lässt "
+    "sich einzeln ein- und ausschalten; eingestellt wird er auf seiner eigenen Seite.":
+        "Central control for everything that writes or publishes into your Wealthfolio. Each service can be "
+        "switched on and off on its own; it is set up on its own page.",
 }

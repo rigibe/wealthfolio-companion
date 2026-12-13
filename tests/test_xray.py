@@ -4,8 +4,11 @@ from brokersync.xray import (
     LIMITS,
     UNASSIGNED,
     Constituent,
+    EtfCoverage,
+    EtfValue,
     Holding,
     effective_count,
+    etf_value_coverage,
     exposures,
     findings,
     overlap,
@@ -26,6 +29,72 @@ WORLD = fund("world", "6000", (EXA, "0.05"), ("US0000000BB2", "0.45"), ("JP00000
 SP500 = fund("sp500", "2000", (EXA, "0.07"), ("US0000000BB2", "0.93"))
 TECH = fund("tech", "1000", (EXA, "0.10"), ("US0000000DD4", "0.85"))  # 5 % left open
 DIRECT = stock("exa", EXA, "Company EXA", D("1000"), country="US")
+
+
+def test_etf_value_coverage_weights_by_value_and_counts_only_the_represented_portion():
+    coverage = etf_value_coverage([
+        EtfValue(D("6000"), D("0.5")),   # a large fund, its list leaves half open: 3000 represented
+        EtfValue(D("2000"), D("1")),     # a small fund, fully represented: 2000
+        EtfValue(D("2000"), None),       # no list at all: counts in the denominator, nothing represented
+    ])
+    assert coverage.state == "ok"
+    assert coverage.share == D("0.5")  # (3000 + 2000) of 10000 - not the 2-of-3 fund count
+    assert coverage.excluded == 0 and coverage.excluded_value == 0
+
+
+def test_etf_value_coverage_clamps_overweight_and_negative_weight_sums():
+    overweight = etf_value_coverage([EtfValue(D("1000"), D("1.0299"))])
+    assert overweight.share == 1 and overweight.state == "ok"  # rounded lists never exceed 100 %
+    mixed = etf_value_coverage([EtfValue(D("3000"), D("1.1")), EtfValue(D("1000"), D("0.5"))])
+    assert mixed.share == D("0.875")  # 3000 clamped to fully represented + 500 of 1000
+    negative = etf_value_coverage([EtfValue(D("1000"), D("-0.2")), EtfValue(D("1000"), D("1"))])
+    assert negative.share == D("0.5")  # a negative-sum list represents nothing
+    assert etf_value_coverage([EtfValue(D("1000"), D("0"))]).share == 0
+
+
+def test_etf_value_coverage_excludes_direct_holdings_and_cash_from_the_denominator():
+    coverage = etf_value_coverage([
+        EtfValue(D("9000"), D("1"), is_etf=False),  # held directly: never counted, however complete
+        EtfValue(D("9000"), D("1"), is_etf=False, synthetic=True),
+        EtfValue(D("1000"), D("1")),
+    ])
+    assert coverage == EtfCoverage(D("1"), "ok", 0, D(0))
+
+
+def test_etf_value_coverage_is_not_applicable_without_etfs():
+    for entries in ([], [EtfValue(D("5000"), D("1"), is_etf=False)]):
+        coverage = etf_value_coverage(entries)
+        assert coverage.state == "not_applicable" and coverage.share is None
+
+
+def test_etf_value_coverage_is_unavailable_when_no_truthful_percentage_exists():
+    synthetic = etf_value_coverage([
+        EtfValue(D("1000"), D("0.999"), synthetic=True),
+        EtfValue(D("2000"), D("1"), synthetic=True),
+    ])
+    assert synthetic.state == "unavailable" and synthetic.share is None
+    assert synthetic.excluded == 2 and synthetic.excluded_value == D("3000")
+    for entries in ([EtfValue(D("0"), D("1"))], [EtfValue(D("-500"), D("1"))],
+                    [EtfValue(D("0"), None), EtfValue(D("-1"), D("1"))]):
+        coverage = etf_value_coverage(entries)
+        assert coverage.state == "unavailable" and coverage.share is None
+    # A position of zero or below contributes nothing next to positive ones.
+    assert etf_value_coverage([EtfValue(D("1000"), D("1")), EtfValue(D("-500"), D("1"))]).share == 1
+
+
+def test_etf_value_coverage_leaves_synthetic_lists_out_of_both_sums():
+    coverage = etf_value_coverage([
+        EtfValue(D("1000"), D("1")),
+        EtfValue(D("3000"), D("0.999"), synthetic=True),  # a swap/fund basket: not index coverage
+    ])
+    assert coverage.state == "ok" and coverage.share == 1
+    assert coverage.excluded == 1 and coverage.excluded_value == D("3000")
+    # A missing plain list still counts against the remaining denominator.
+    missing = etf_value_coverage([
+        EtfValue(D("2000"), D("1"), synthetic=True),
+        EtfValue(D("1000"), None),
+    ])
+    assert missing.share == 0 and missing.excluded == 1 and missing.excluded_value == D("2000")
 
 
 def test_a_company_in_three_funds_and_held_directly_is_one_row():

@@ -1,9 +1,10 @@
 {% extends "_service.html" %}
 {% block status %}
-{% if status and status.unsupported %}<p class="error" role="alert">{{ _("Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.") }}</p>
-{% elif status and status.ok %}<p>{{ _("Zuletzt abgelegt: {when}", when=status.at | local) }}{% if status.skipped %} · {{ _("unverändert") }}{% else %} · {{ _("{written} geschrieben, {deleted} gelöscht", written=status.written, deleted=status.deleted) }}{% endif %}</p>
-{% elif status %}<p class="error" role="alert">{{ _("Fehler: {error}", error=status.error | redact) }}</p>
-{% else %}<p class="muted">{{ _("Noch nichts abgelegt.") }}</p>{% endif %}
+{% if status and status.unsupported %}<p class="error" role="alert">{{ _("Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.") }}{% if status.at %} ({{ status.at | local }}){% endif %}</p>
+{# Companion's last write attempt only (xray-addon:status, #32): a skipped check wrote nothing new. #}
+{% elif status and status.ok %}<p><strong>{{ _("Letzter Ablageversuch von Companion:") }}</strong> {% if status.at %}{{ status.at | local }}: {% endif %}{% if status.skipped %}{{ _("unverändert – Companion hat nichts Neues geschrieben, weil die Listen gleich waren.") }}{% else %}{{ _("{written} geschrieben, {deleted} gelöscht.", written=status.written or 0, deleted=status.deleted or 0) }}{% endif %}</p>
+{% elif status %}<p class="error" role="alert">{% if status.at %}{{ _("am {when} fehlgeschlagen:", when=status.at | local) }} {% endif %}{{ status.error | redact }}</p>
+{% else %}<p class="muted">{{ _("Noch kein Ablageversuch gespeichert.") }}</p>{% endif %}
 {% if stale %}<p class="muted">{{ _("{n} alte Einträge werden beim nächsten Mal gelöscht.", n=stale) }}</p>{% endif %}
 {% if depot_error %}<p class="error" role="alert">{{ _("Wealthfolio nicht erreichbar: {error}", error=depot_error | redact) }}</p>
 {% elif not read %}<p class="muted">{{ _("Die Positionen werden gerade aus Wealthfolio gelesen.") }}</p>

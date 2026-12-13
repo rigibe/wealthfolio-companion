@@ -28,12 +28,13 @@ def test_switching_on_sends_to_the_settings_and_turns_on_once_they_are_saved(tmp
     client, _, _ = make(tmp_path)
     first_password(client)
     config_mod.update(tmp_path, lambda c: setattr(c, "services", {}))
-    page = client.get("/").text
+    page = client.get("/services").text
     assert 'role="switch" aria-checked="false"' in page
     for key in ("taxonomies", "isin", "logos", "spending", "xray"):  # every gear: the service's page (#151)
         assert f'href="/services/{key}"' in page
     assert 'class="gear" href="/broker"' in page  # Broker sync's gear goes to the broker overview (#180)
-    token = csrf(client, "/")
+    assert 'role="switch"' not in client.get("/").text  # the overview switches nothing (#31)
+    token = csrf(client, "/services")
     r = client.post("/services/logos", data={"csrf": token}, follow_redirects=False)
     assert r.headers["location"] == "/services/logos"  # its page names what is missing
     assert 'href="/setup/wealthfolio"' in client.get("/services/logos").text  # Wealthfolio first
@@ -42,7 +43,7 @@ def test_switching_on_sends_to_the_settings_and_turns_on_once_they_are_saved(tmp
     assert r.headers["location"] == "/services/logos" and not config_mod.load(tmp_path).logos_enabled
     page = client.get("/services/logos").text
     assert "schaltet sich ein" in page and 'href="/services/logos#token"' in page
-    assert "schaltet sich ein" in client.get("/").text
+    assert "schaltet sich ein" in client.get("/services").text
     client.post("/services/logos/settings", data={"csrf": token, "token": "abc_123"})  # saved: on now
     assert config_mod.load(tmp_path).logos_enabled
     r = client.post("/services/logos", data={"csrf": token})

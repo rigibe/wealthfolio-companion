@@ -91,6 +91,19 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
+def _etf_coverage(facts, positions) -> xray.EtfCoverage:
+    """Each position's value and its list's stated weight sum for ``xray.etf_value_coverage`` (the pure
+    calculation): without a list the sum is ``None``, a fund is one with a list or by the snapshot's
+    fund-ness, and a synthetic basket list (``swap``/``fund_holdings``) is handed over as such, so it
+    counts towards neither sum."""
+    entries = []
+    for p in positions:
+        fact = facts[p["id"]]
+        entries.append(xray.EtfValue(
+            p["value"], fact.weight_sum, fact.is_etf, fact.note in ("swap", "fund_holdings")))
+    return xray.etf_value_coverage(entries)
+
+
 def read_soon(request: Request, ctx: AppContext) -> None:
     """The depot's positions read again in the background when older than ``READ_SECONDS``."""
     if time.time() - ctx.depot_at > READ_SECONDS:
@@ -116,20 +129,37 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     found = xray.findings(holdings, limits, depot.base, depot.cash, cost.rate)
     prepared = snapshot.prepared()
     positions = [(p["id"], p["value"]) for p in depot.positions]
-    etfs = [p for p in depot.positions if facts[p["id"]].has_list or facts[p["id"]].is_fund]
+    etfs = [p for p in depot.positions if facts[p["id"]].is_etf]
     pending = [p for p in etfs if not facts[p["id"]].has_list]
+    etf_coverage = _etf_coverage(facts, depot.positions)
     # The matrix holds stocks only: a fund still without its list is named below it, never a row of its own.
     waiting = {p["isin"] or p["id"] for p in pending}
     stocks = [r for r in rows if r.key != xray.UNASSIGNED and r.key not in waiting]
     top = top if top in TOPS else TOPS[0]
+    # The summary's completeness (#30): the analysis is partial while the depot is still being read or
+    # could not be read, a fund has no list, the last pass failed/aborted, or a stored list states less
+    # than the whole fund (its rest stays unassigned). Findings then never prove the absence of risk.
+    reading = ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen"))
+    last = lookthrough.last_pass(state)
+    partial = sum(1 for p in etfs
+                  if (stated := facts[p["id"]].weight_sum) is not None and stated < 1)
+    risks = [f for f in found if f.key not in accepted]
+    accepted_risks = [f for f in found if f.key in accepted]
+    incomplete = bool(pending or ctx.depot_error or reading or last.get("error") or last.get("failed") or partial)
+    # The optional addon's last attempt (#32): Companion's own record only (`xray-addon:status`, its `at`
+    # set on every write attempt, skipped checks included) - never a second addon build/read-back here, so
+    # nothing on this page claims Wealthfolio still holds the index or that the addon is fresh.
+    xray_addon_status = json.loads(state.meta(meta_keys.XRAY_ADDON_STATUS()) or "{}")
     return ctx.render(
         request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions,
         facts=facts, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
         issuers={p["id"]: facts[p["id"]].issuer for p in etfs},
-        last=lookthrough.last_pass(state),
+        last=last, incomplete=incomplete, partial_lists=partial, principal=stocks[:5],
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
         matrix_open="top" in request.query_params,
-        full=fund if fund in facts and facts[fund].has_list else "",
+        # ?fund= opens that fund's card - also a pending one (it has no rows to render in full, and its
+        # upload/settings are the way to fix it); a listed fund still shows all its rows then.
+        full=fund if fund in facts else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
         allocations=[(label, exposure.display(prepared, positions, attribute=attribute))
                      for label, attribute in ((N_("Länder"), "country"), (N_("Sektoren"), "sector"))],
@@ -140,9 +170,10 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
                    for k, fact in facts.items() if fact.has_list},
         unassigned=next((r for r in rows if r.key == xray.UNASSIGNED), None),
         names={h.id: h.name for h in holdings}, effective=xray.effective_count(rows), fund_list=with_list,
+        etf_coverage=etf_coverage,
         overlap={(a.id, b.id): xray.overlap(a, b) for a, b in combinations(with_list, 2)},
         own={h.id: xray.own_share(h, holdings) for h in with_list},
-        risks=[f for f in found if f.key not in accepted], accepted=[f for f in found if f.key in accepted],
+        risks=risks, accepted=accepted_risks,
         kind=KIND, cfg=c, limit_fields=LIMIT_FIELDS, limits=limits, base=depot.base, cost=cost,
         cost_by={k.id: k for k in cost.positions},
         ters={p["id"]: (facts[p["id"]].ter, facts[p["id"]].ter_source) for p in depot.positions},
@@ -150,9 +181,10 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
                     for p in depot.positions},
         cost_fields=COST_FIELDS, brokers=[k for k in c.brokers if k in ctx.adapters],
         typed=lambda raw, percent: _typed(raw, percent, language(request)),
-        reading=ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen")),
+        reading=reading,
         progress=json.loads(state.meta(meta_keys.FUNDS_PROGRESS()) or "{}") if ctx.running.is_set() else {},
-        read_at=datetime.fromtimestamp(ctx.depot_at, UTC) if ctx.depot_at else None)
+        read_at=datetime.fromtimestamp(ctx.depot_at, UTC) if ctx.depot_at else None,
+        xray_addon_status=xray_addon_status, xray_on=c.service("xray"), taxonomies_on=c.service("taxonomies"))
 
 
 @router.post("/lookthrough/refresh")

@@ -40,9 +40,9 @@ def test_every_service_page_shows_head_status_settings_and_actions_in_that_order
         assert f'action="/services/{key}"' in page and 'role="switch"' in page, key
         head, status, actions = (page.index('name="back"'), page.index(">Status</h2>"), page.index(">Aktionen</h2>"))
         assert head < status < actions, key
-        assert 'href="/">← Dienste</a>' in page and page.index("← Dienste") < head, key  # the way back
+        assert 'href="/services">← Dienste</a>' in page and page.index("← Dienste") < head, key  # the way back
         nav = page.split('<nav class="main"')[1]
-        assert 'aria-current="page"' in nav.split('href="/"')[1][:30]  # under Dienste in the header
+        assert 'aria-current="page"' in nav.split('href="/services"')[1][:40]  # under Dienste in the header
     page = client.get("/services/sync").text
     assert "Testbroker" in page and 'class="light' in page and 'href="/brokers"' not in page  # #180
     assert 'href="/security"' in page and 'action="/run"' in page
@@ -126,18 +126,53 @@ def test_xray_addon_is_stored_now_and_removed_again(tmp_path):
     client, token, wf = _client(tmp_path)
     State(tmp_path).set_fund(FUND, "World", LINES)
     page = client.get("/services/xray").text
-    assert "releases/latest" in page and "Add-ons" in page and "Noch nichts abgelegt" in page
+    assert "releases/latest" in page and "Add-ons" in page and "Noch kein Ablageversuch gespeichert" in page
     client.post("/services/xray", data={"csrf": token, "back": "page"})
     r = client.post("/services/xray/run", data={"csrf": token})
     assert "Fondslisten abgelegt" in r.text and (xray_addon.ADDON_ID, xray_addon.INDEX) in wf.storage
     page = client.get("/services/xray").text
-    assert "Zuletzt abgelegt" in page and "Fonds mit Liste: 1" in page and "Fonds ohne Liste: 0" in page
+    assert "Letzter Ablageversuch von Companion" in page and "2 geschrieben, 0 gelöscht" in page \
+        and "Fonds mit Liste: 1" in page and "Fonds ohne Liste: 0" in page
     assert "Mittlere Abdeckung der Listen: 90.0 %" in page and "Abgelegte Teile: 1 (" in page and "World" not in page
     wf.storage[("other-addon", "x")] = "kept"
     r = client.post("/services/xray/remove", data={"csrf": token, "confirm": "1"})
     assert "Fondslisten aus Wealthfolio entfernt" in r.text
     assert list(wf.storage) == [("other-addon", "x")] and not config_mod.load(tmp_path).service("xray")
     assert State(tmp_path).meta(meta_keys.XRAY_ADDON_STATUS()) is None
+
+
+def _set_xray_status(tmp_path, status):
+    import json
+
+    State(tmp_path).set_meta(meta_keys.XRAY_ADDON_STATUS(), json.dumps(status))
+
+
+def test_a_skipped_write_attempt_is_not_shown_as_stored_on_the_services_pages(tmp_path):
+    # #28 review: the services list and the X-Ray service page speak of Companion's last write attempt
+    # (xray-addon:status), as the X-Ray card does - a skipped check wrote nothing, so it is never fresh.
+    client, _, _ = _client(tmp_path)
+    config_mod.update(tmp_path, lambda c: c.set_service("xray", True))
+    _set_xray_status(tmp_path, {"at": "2026-01-02T03:04:05+00:00", "ok": True,
+                                "written": 0, "deleted": 0, "skipped": True})
+    for path in ("/services", "/services/xray"):
+        page = client.get(path).text
+        assert "Zuletzt abgelegt" not in page, path
+        assert "unverändert" in page and "nichts Neues geschrieben" in page, path
+        assert "02.01.2026" in page, path
+    _set_xray_status(tmp_path, {"at": "2026-01-03T03:04:05+00:00", "ok": True,
+                                "written": 3, "deleted": 1, "skipped": False})
+    for path in ("/services", "/services/xray"):
+        page = client.get(path).text
+        assert "Zuletzt abgelegt" not in page and "3 geschrieben, 1 gelöscht" in page, path
+    _set_xray_status(tmp_path, {"at": "2026-01-04T03:04:05+00:00", "ok": False,
+                                "unsupported": True, "error": "zu alt"})
+    for path in ("/services", "/services/xray"):
+        page = client.get(path).text
+        assert 'role="alert"' in page and "Wealthfolio zu alt" in page, path
+    _set_xray_status(tmp_path, {"at": "2026-01-05T03:04:05+00:00", "ok": False, "error": "kaputt"})
+    for path in ("/services", "/services/xray"):
+        page = client.get(path).text
+        assert 'role="alert"' in page and "kaputt" in page, path
 
 
 def test_an_old_wealthfolio_is_named_on_the_xray_page(tmp_path):

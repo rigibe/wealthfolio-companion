@@ -160,11 +160,16 @@ def test_limits_are_checked_and_saved_and_a_risk_can_be_accepted(tmp_path):
 
 
 def test_fetching_needs_no_switch_and_old_source_form_is_removed(tmp_path):
+    from brokersync import config as config_mod
+
     client, token = _client(tmp_path)
     r = client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": "https://example.com/x"})
     assert r.status_code == 404
     r = client.post("/lookthrough/fetch", data={"csrf": token})  # no switch: fetching is always on
     assert "Positionslisten geholt" in r.text
+    # Viewing/fetching lists enables no write service (#30): the switches stay off.
+    c = config_mod.load(tmp_path)
+    assert not c.service("xray") and not c.service("taxonomies")
 
 
 def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path, seed_fund):
@@ -246,6 +251,173 @@ def test_the_overlap_of_two_funds_is_a_heatmap_and_no_sector_is_shown(tmp_path):
     assert '<th scope="col">Sektor</th>' not in page and "United States · IT" not in page
 
 
+def test_the_etf_value_coverage_is_shown_apart_from_the_fund_count(tmp_path, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})  # the shipped list would read the fake position as a fund
+    client, token = _client(tmp_path)
+    page = client.get("/lookthrough").text  # the one fake position is no fund: its name says so
+    assert "0 ETFs durchleuchtet · 0 ohne Positionsliste · 1 Einzelwerte" in page
+    assert "ETF-Wertabdeckung: nicht anwendbar (keine ETFs)." in page
+    depot = client.app.inner.state.ctx.depot
+    depot.positions.append(dict(depot.positions[0], id="fund-2", name="iShares Second ETF",
+                                isin="IE00BJ5JNY98", value=Decimal("15")))
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})  # 90 % of its 5 EUR listed
+    page = client.get("/lookthrough").text
+    assert "1 ETFs durchleuchtet · 1 ohne Positionsliste · 0 Einzelwerte" in page  # the count, as before
+    # The value-weighted measure apart from it: 4.50 of the 20 EUR of ETF value represented. The headline
+    # itself names the counted denominator (synthetic lists excluded), never all ETF value.
+    assert "ETF-Wertabdeckung (ohne synthetische Listen): 22,50 % des gezählten ETF-Werts ist durch " \
+           "Positionslisten vertreten." in page
+    assert "des ETF-Werts ist durch Positionslisten vertreten" not in page
+
+
+def test_a_synthetic_list_is_not_counted_towards_the_etf_value_coverage(tmp_path, seed_fund):
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, "Example ETF",
+              [["US0378331005", "Example Inc", "0.999", "US", "IT", "EUR"]],
+              status="ok", issuer="iShares", note="swap")
+    page = client.get("/lookthrough").text
+    assert "1 ETFs durchleuchtet · 0 ohne Positionsliste · 0 Einzelwerte" in page
+    assert "ETF-Wertabdeckung: nicht verfügbar." in page  # only a basket list: no truthful percentage
+    assert "Eine synthetische Liste (5,00 EUR) ist nicht gezählt." in page
+    assert "Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds" in page  # warning intact
+
+
+def _summary(page):
+    return page.split('id="summary"')[1].split('id="data-quality"')[0]
+
+
+def _data_quality(page):
+    return page.split('id="data-quality"')[1].split('id="matrix"')[0] if 'id="matrix"' in page \
+        else page.split('id="data-quality"')[1]
+
+
+def test_the_summary_comes_first_with_principal_exposures_findings_and_coverage(tmp_path):
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})  # 70 % Other Corp, list only 90 %
+    page = client.get("/lookthrough").text
+    assert page.index('id="summary"') < page.index("Gesamt: Aktien über alle Positionen")  # summary first
+    summary = _summary(page)
+    assert "Other Corp" in summary and "70,00 %" in summary  # the principal exposure, by name and share
+    assert "Finanzielle Befunde:" in summary and 'href="#risks"' in summary  # active findings, pointed to
+    assert "ETF-Wertabdeckung (ohne synthetische Listen): 90,00 % des gezählten ETF-Werts ist durch " \
+           "Positionslisten vertreten." in summary
+    assert "Unvollständige Analyse" in summary and "beweisen nicht" in summary  # the 90 % list is partial
+
+
+def test_an_accepted_finding_is_no_longer_active_in_the_summary_but_stays_restorable(tmp_path):
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/accept", data={"csrf": token, "key": f"stock:{FUND}"})
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    # The stock finding is accepted; only the "too few titles" finding is still active.
+    assert "Finanzielle Befunde: 1 aktives Klumpenrisiko." in summary
+    assert "als gewollt akzeptiert und nicht aktiv" in summary and 'href="#risks"' in summary
+    assert "So gewollt (1)" in page and 'value="undo"' in page  # accessible in the findings, restorable there
+    client.post("/lookthrough/accept", data={"csrf": token, "key": f"stock:{FUND}", "action": "undo"})
+    summary = _summary(client.get("/lookthrough").text)
+    assert "Finanzielle Befunde: 2 aktive Klumpenrisiken." in summary  # restored to active
+    assert "als gewollt akzeptiert" not in summary
+
+
+def test_a_pending_fund_marks_the_analysis_incomplete_without_blanking_it(tmp_path, seed_fund, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf",
+              status="error", error="iShares: HTTP 403", checked_at="2026-01-01T00:00:00+00:00",
+              error_at="2026-01-02T00:00:00+00:00")
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary
+    assert "beweisen nicht, dass kein Risiko besteht" in summary  # no false reassurance from missing findings
+    assert "ohne Positionsliste" in summary
+    assert "Länder und Sektoren" in page and "Gesamtkostenquote" in page  # the available analyses stay
+    quality = _data_quality(page)
+    assert "iShares: HTTP 403" in quality and "02.01.2026" in quality  # last failure, on its own fact
+    assert "keine Liste" in quality  # no list date is invented for a fund that never had one
+
+
+def test_a_depot_read_error_is_operational_and_still_shows_the_summary(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.depot_error = "Wealthfolio nicht erreichbar (Testfehler)"
+    try:
+        page = client.get("/lookthrough").text
+    finally:
+        ctx.depot_error = None
+    assert "Wealthfolio nicht erreichbar (Testfehler)" in page
+    assert "Betrieb:" in page  # an operational error, apart from the financial findings below it
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary and "Finanzielle Befunde:" in summary  # not blanked, not conflated
+
+
+def test_still_reading_positions_mark_the_analysis_incomplete(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.running.set()
+    ctx.job = "X-Ray"  # the depot read is going on
+    try:
+        page = client.get("/lookthrough").text
+    finally:
+        ctx.running.clear()
+        ctx.job = ""
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary and "werden gerade gelesen" in summary
+    assert "Finanzielle Befunde:" in summary  # the available results are not blanked while reading
+
+
+def test_the_data_quality_shows_a_retained_lists_date_and_the_later_failure_independently(tmp_path, seed_fund,
+                                                                                            monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    state = State(tmp_path)
+    seed_fund(state, FUND, "Example ETF",
+              [[STOCK, "Example Inc", "0.2", "United States", "IT", "EUR"],
+               ["US5949181045", "Other Corp", "0.7", "United States", "IT", "EUR"]],
+              status="error", issuer="iShares", error="iShares: HTTP 503",
+              checked_at="2026-01-03T00:00:00+00:00", error_at="2026-01-02T00:00:00+00:00")
+    # The stored list is older than the failure (distinct facts, written directly):
+    with state.db:
+        state.db.execute("UPDATE funds SET at = ? WHERE asset_id = ?", ("2025-06-15T00:00:00+00:00", FUND))
+    quality = _data_quality(client.get("/lookthrough").text)
+    assert "iShares" in quality and "15.06.2025" in quality  # source and the retained list's store date
+    assert "iShares: HTTP 503" in quality and "02.01.2026" in quality  # and the later failure, separately
+    assert "03.01.2026" not in quality  # checked_at (a later status write) is not labelled the failure
+
+
+def test_a_never_tried_fund_shows_its_missing_reason_retry_and_upload(tmp_path, seed_fund, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf")
+    page = client.get("/lookthrough").text
+    quality = _data_quality(page)
+    assert f"Keine Positionsliste für {FUND} gefunden" in quality  # the specific reason, never tried yet
+    assert f'name="asset_id" value="{FUND}"' in quality and "/lookthrough/fetch" in quality  # retry per fund
+    assert f'href="/lookthrough?fund={FUND}#fund-1"' in quality  # to its card, where the upload form lives
+    assert 'name="file"' in page  # manual upload also for a supported issuer (iShares here)
+
+
+def test_without_etfs_the_summary_and_the_other_analyses_stay(tmp_path, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    assert "ETF-Wertabdeckung: nicht anwendbar (keine ETFs)." in summary
+    assert "Länder und Sektoren" in page and "Gesamtkostenquote" in page  # direct holdings still analysed
+    assert "Keine ETFs" in _data_quality(page)  # the data-quality section explains itself instead of vanishing
+
+
 def test_a_fetch_going_on_shows_its_progress(tmp_path):
     import json
 
@@ -261,3 +433,121 @@ def test_a_fetch_going_on_shows_its_progress(tmp_path):
         ctx.running.clear()
     assert '<progress max="12" value="3"' in page and "3 von 12: Example ETF" in page
     assert "<progress" not in client.get("/lookthrough").text  # no fetch going on: no bar
+
+
+def _addon(page):
+    return page.split('id="xray-addon"')[1].split("\n</div>")[0]
+
+
+def test_the_xray_page_explains_the_optional_addon_apart_from_companion_availability(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    block = _addon(client.get("/lookthrough").text)
+    assert "X-Ray in Wealthfolio (optional)" in block
+    assert "läuft ohne das Addon" in block  # Companion's analysis needs no addon (#32)
+    assert "legt nur die in Companion verfügbaren Fondslisten" in block
+    assert 'href="/services/xray"' in block  # the sole config page, as a plain link
+    assert "In Companion verfügbar:" in block and "1 ETFs mit Positionsliste, 0 ohne Positionsliste" in block
+    assert "Letzter Ablageversuch von Companion:" in block
+    assert "ausgeschaltet, und Companion hat noch keinen Ablageversuch gespeichert" in block
+    assert "nicht, ob Wealthfolio die Daten noch enthält" in block  # no claim about the stored index
+    c = config_mod.load(tmp_path)
+    assert not c.service("xray") and not c.service("taxonomies")  # viewing enables nothing
+
+
+def _set_addon_status(tmp_path, status):
+    import json
+
+    from brokersync import meta_keys
+
+    state = State(tmp_path)
+    if status is None:
+        state.delete_meta(meta_keys.XRAY_ADDON_STATUS())
+    else:
+        state.set_meta(meta_keys.XRAY_ADDON_STATUS(), json.dumps(status))
+
+
+def test_a_skipped_addon_attempt_is_not_shown_as_a_fresh_publication(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    config_mod.update(tmp_path, lambda c: c.set_service("xray", True))
+    _set_addon_status(tmp_path, {"at": "2026-01-02T03:04:05+00:00", "ok": True,
+                                 "written": 0, "deleted": 0, "skipped": True})
+    block = _addon(client.get("/lookthrough").text)
+    assert "In Companion verfügbar:" in block and "1 ETFs mit Positionsliste, 0 ohne Positionsliste" in block
+    assert "02.01.2026" in block and "unverändert – Companion hat nichts Neues geschrieben" in block
+    assert "Zuletzt abgelegt" not in block  # an unchanged check is no fresh publication
+    assert "nicht, ob Wealthfolio die Daten noch enthält" in block
+
+
+def test_the_addon_publication_states_come_from_companions_last_attempt_only(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    config_mod.update(tmp_path, lambda c: c.set_service("xray", True))
+    block = _addon(client.get("/lookthrough").text)  # on, but no attempt ever stored
+    assert "eingeschaltet, aber Companion hat noch keinen Ablageversuch gespeichert" in block
+    _set_addon_status(tmp_path, {"at": "2026-01-02T03:04:05+00:00", "ok": True,
+                                 "written": 3, "deleted": 1, "skipped": False})
+    block = _addon(client.get("/lookthrough").text)
+    assert "02.01.2026" in block and "3 geschrieben, 1 gelöscht." in block
+    assert "In Companion verfügbar:" in block  # availability stays its own fact, apart from the attempt
+    _set_addon_status(tmp_path, {"at": "2026-01-03T03:04:05+00:00", "ok": False, "error": "Wealthfolio weg"})
+    block = _addon(client.get("/lookthrough").text)
+    assert "fehlgeschlagen:" in block and "Wealthfolio weg" in block and 'role="alert"' in block
+    _set_addon_status(tmp_path, {"at": "2026-01-04T03:04:05+00:00", "ok": False, "unsupported": True,
+                                 "error": "Wealthfolio kennt den Addon-Speicher erst ab Version 3.11.0."})
+    block = _addon(client.get("/lookthrough").text)
+    assert "Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0." in block
+    assert "04.01.2026" in block and 'role="alert"' in block
+
+
+def test_country_and_sector_display_is_not_the_wealthfolio_assignment(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    page = client.get("/lookthrough").text
+    assert "Schreibweisen der Anbieter, wie sie in den Listen stehen" in page
+    assert "ordnet die Namen nicht in Wealthfolios Kategorien ein" in page
+    assert "Deine eigenen Zuordnungen in Wealthfolio sind hier nicht enthalten" in page
+    assert "Erst der Dienst Länder & Sektoren führt beim Schreiben gleichbedeutende Namen" in page
+    assert "nie deine eigenen." in page  # publishing replaces only automatic/own entries, never personal ones
+    assert 'href="/services/taxonomies"' in page and "Der Dienst ist ausgeschaltet." in page
+    config_mod.update(tmp_path, lambda c: c.set_service("taxonomies", True))
+    assert "Der Dienst ist eingeschaltet." in client.get("/lookthrough").text
+    assert config_mod.load(tmp_path).service("taxonomies")  # the state shown came from the service page's switch
+
+
+def test_availability_is_not_a_zero_count_while_the_positions_are_being_read(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.depot.positions.clear()
+    ctx.running.set()
+    ctx.job = "X-Ray"  # the depot read is going on #30: no count is invented meanwhile
+    try:
+        block = _addon(client.get("/lookthrough").text)
+    finally:
+        ctx.running.clear()
+        ctx.job = ""
+    assert "gerade aus Wealthfolio gelesen" in block and "0 ETFs mit Positionsliste" not in block
+
+
+def test_following_the_contextual_service_links_enables_nothing(tmp_path):
+    from brokersync import config as config_mod
+
+    client, _ = _client(tmp_path)
+    client.get("/lookthrough")  # the page carrying the links
+    assert client.get("/services/xray").status_code == 200
+    assert client.get("/services/taxonomies").status_code == 200
+    c = config_mod.load(tmp_path)  # plain GET links: the switches are on their pages alone
+    assert not c.service("xray") and not c.service("taxonomies")

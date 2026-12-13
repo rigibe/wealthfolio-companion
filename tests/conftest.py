@@ -58,7 +58,7 @@ def _fast_key_derivation(monkeypatch, tmp_path_factory):
 
 def _seed_fund(state, asset_id, name="", lines=None, *, status=None, issuer=None, url=None, error=None, note=None,
                issuer_breakdown=None, ter=None, ter_source=None, manual_ter=None, finanzfluss_regions=None,
-               finanzfluss_sectors=None, fallback_used=None, checked_at=None, ter_asked=None):
+               finanzfluss_sectors=None, fallback_used=None, checked_at=None, ter_asked=None, error_at=None):
     """Arrange a fund's snapshot in domain terms (one shared seeding for the snapshot consumers):
     its listed lines and the facts recorded for it, in the stored format the snapshot reads."""
     import json as _json
@@ -71,7 +71,8 @@ def _seed_fund(state, asset_id, name="", lines=None, *, status=None, issuer=None
     stored = {key: value for key, value in
               (("status", status), ("source", issuer), ("url", url), ("error", error),
                ("note", note), ("regions", issuer_breakdown), ("ter_source", ter_source),
-               ("ter_asked", ter_asked), ("at", checked_at), ("from_finanzfluss", fallback_used))
+               ("ter_asked", ter_asked), ("at", checked_at), ("from_finanzfluss", fallback_used),
+                ("error_at", error_at))
               if value is not None}
     if ter is not None:
         stored["ter"] = str(ter if isinstance(ter, _Decimal) else _Decimal(str(ter)))

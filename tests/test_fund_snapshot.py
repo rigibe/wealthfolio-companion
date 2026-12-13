@@ -87,6 +87,20 @@ def test_a_stock_is_no_fund_and_has_no_missing_reason(tmp_path):
     assert fact.ter is None and fact.ter_source == "" and fact.constituents == ()
 
 
+def test_the_etf_and_weight_sum_derivations_answer_once_for_every_position(tmp_path, seed_fund):
+    state = State(tmp_path)
+    seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares")  # 0.05 + 0.01 stated
+    seed_fund(state, "ubs", "UBS", [], status="ok", issuer="UBS")  # a list, but no lines
+    snap = FundSnapshot(state, _depot())
+    listed, empty_list = snap.facts("world"), snap.facts("ubs")
+    assert listed.is_etf and listed.weight_sum == D("0.06")
+    assert empty_list.is_etf and empty_list.weight_sum == D(0)
+    pending = snap.facts("vanguard")  # a fund by its issuer, without a list
+    assert pending.is_etf and pending.weight_sum is None
+    stock = snap.facts("sap")
+    assert not stock.is_etf and stock.weight_sum is None
+
+
 def test_issuer_recognition_from_name_and_fund_words(tmp_path):
     cases = [("State Street SPDR S&P 500 UCITS ETF", "SPDR"), ("Xtrackers NASDAQ 100 UCITS ETF 1C", "Xtrackers"),
              ("L&G Cyber Security UCITS ETF", "L&G"), ("Vanguard FTSE All-World High Dividend Yield", "Vanguard"),
@@ -235,6 +249,37 @@ def test_recording_an_upload_replaces_the_list_and_keeps_the_old_keys(tmp_path, 
     assert raw["note"] == "previous" and raw["ter"] == "0.004"  # merge semantics, as before
     fact = FundSnapshot(state, _depot()).facts("ubs")
     assert fact.list_origin is ListOrigin.UPLOAD and fact.issuer == "UBS"
+
+
+def test_an_error_carries_its_own_moment_that_later_writes_do_not_move(tmp_path, seed_fund):
+    # The list date (funds.at) and the failure are separate facts: a failed refresh keeps the old
+    # list, error_at stamps the failure itself, and a later manual TER (which bumps the status' at)
+    # must not move it - checked_at is only when the status was last recorded.
+    state = State(tmp_path)
+    seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares")
+    snap = FundSnapshot(state, _depot())
+    snap.record_error("world", "iShares: HTTP 503")
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.has_list and fact.fetched_at and fact.source == "iShares"  # the old list is retained
+    assert fact.status == "error" and fact.last_error == "iShares: HTTP 503"
+    assert fact.error_at and fact.error_at == _raw(state, "world")["error_at"]
+    snap.set_manual_ter("world", D("0.001"))
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at == _raw(state, "world")["error_at"] and fact.checked_at >= fact.error_at
+    snap.record_fetch("world", _fetched())
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at is None and _raw(state, "world")["error_at"] == ""  # a success clears it
+    snap.record_error("world", "kaputt")
+    snap.record_upload("world", (Constituent("~A", "A Corp", D("0.5"), "US", "IT", "EUR"),))
+    assert FundSnapshot(state, _depot()).facts("world").error_at is None
+
+
+def test_a_legacy_error_without_error_at_reads_as_no_separate_moment(tmp_path):
+    state = State(tmp_path)
+    state.set_meta(meta_keys.FUND("world"), json.dumps(
+        {"status": "error", "error": "iShares: HTTP 403", "at": "2026-01-01T00:00:00+00:00"}))
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at is None and fact.checked_at == "2026-01-01T00:00:00+00:00"  # no moment is invented
 
 
 def test_recording_finanzfluss_never_over_an_issuers_ter_and_only_non_empty(tmp_path, seed_fund):
