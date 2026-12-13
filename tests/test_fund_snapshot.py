@@ -87,6 +87,20 @@ def test_a_stock_is_no_fund_and_has_no_missing_reason(tmp_path):
     assert fact.ter is None and fact.ter_source == "" and fact.constituents == ()
 
 
+def test_the_etf_and_weight_sum_derivations_answer_once_for_every_position(tmp_path, seed_fund):
+    state = State(tmp_path)
+    seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares")  # 0.05 + 0.01 stated
+    seed_fund(state, "ubs", "UBS", [], status="ok", issuer="UBS")  # a list, but no lines
+    snap = FundSnapshot(state, _depot())
+    listed, empty_list = snap.facts("world"), snap.facts("ubs")
+    assert listed.is_etf and listed.weight_sum == D("0.06")
+    assert empty_list.is_etf and empty_list.weight_sum == D(0)
+    pending = snap.facts("vanguard")  # a fund by its issuer, without a list
+    assert pending.is_etf and pending.weight_sum is None
+    stock = snap.facts("sap")
+    assert not stock.is_etf and stock.weight_sum is None
+
+
 def test_issuer_recognition_from_name_and_fund_words(tmp_path):
     cases = [("State Street SPDR S&P 500 UCITS ETF", "SPDR"), ("Xtrackers NASDAQ 100 UCITS ETF 1C", "Xtrackers"),
              ("L&G Cyber Security UCITS ETF", "L&G"), ("Vanguard FTSE All-World High Dividend Yield", "Vanguard"),

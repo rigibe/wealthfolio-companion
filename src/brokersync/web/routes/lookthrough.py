@@ -100,9 +100,7 @@ def _etf_coverage(facts, positions) -> xray.EtfCoverage:
     for p in positions:
         fact = facts[p["id"]]
         entries.append(xray.EtfValue(
-            p["value"],
-            sum((c.weight for c in fact.constituents), Decimal(0)) if fact.has_list else None,
-            fact.has_list or fact.is_fund, fact.note in ("swap", "fund_holdings")))
+            p["value"], fact.weight_sum, fact.is_etf, fact.note in ("swap", "fund_holdings")))
     return xray.etf_value_coverage(entries)
 
 
@@ -131,7 +129,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     found = xray.findings(holdings, limits, depot.base, depot.cash, cost.rate)
     prepared = snapshot.prepared()
     positions = [(p["id"], p["value"]) for p in depot.positions]
-    etfs = [p for p in depot.positions if facts[p["id"]].has_list or facts[p["id"]].is_fund]
+    etfs = [p for p in depot.positions if facts[p["id"]].is_etf]
     pending = [p for p in etfs if not facts[p["id"]].has_list]
     etf_coverage = _etf_coverage(facts, depot.positions)
     # The matrix holds stocks only: a fund still without its list is named below it, never a row of its own.
@@ -143,8 +141,8 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     # than the whole fund (its rest stays unassigned). Findings then never prove the absence of risk.
     reading = ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen"))
     last = lookthrough.last_pass(state)
-    partial = sum(1 for p in etfs if facts[p["id"]].has_list
-                  and sum((c.weight for c in facts[p["id"]].constituents), Decimal(0)) < 1)
+    partial = sum(1 for p in etfs
+                  if (stated := facts[p["id"]].weight_sum) is not None and stated < 1)
     risks = [f for f in found if f.key not in accepted]
     accepted_risks = [f for f in found if f.key in accepted]
     incomplete = bool(pending or ctx.depot_error or reading or last.get("error") or last.get("failed") or partial)

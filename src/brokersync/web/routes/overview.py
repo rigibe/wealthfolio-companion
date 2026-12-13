@@ -63,8 +63,7 @@ def _broker_attention(brokers: list[dict]) -> list[dict]:
         if b["light"] not in ("red", "yellow"):
             continue
         for text, target in b["reasons"]:
-            href = {"login": f"/brokers/{b['key']}/login?run=1", "unknown": "/unknown",
-                    "check": f"/check#broker-{b['key']}"}.get(target, f"/broker#broker-{b['key']}")
+            href = views.broker_reason_href(b["key"], target) or f"/broker#broker-{b['key']}"
             items.append({"label": b["label"], "text": text, "href": href, "light": b["light"]})
     items.sort(key=lambda i: i["light"] != "red")  # stable: red reasons before yellow ones
     return items
@@ -99,7 +98,7 @@ def _funds_overview(ctx: AppContext, c: config_mod.Config) -> dict:
     except Exception:
         log.exception("overview: fund facts could not be read")
         return {"state": "error"}
-    etfs = [f for f in facts if f.has_list or f.is_fund]
+    etfs = [f for f in facts if f.is_etf]
     pending = [f for f in etfs if not f.has_list]
     lang = c.ui_language
     return {"state": "ready", "etfs": len(etfs), "with_list": len(etfs) - len(pending),
@@ -128,14 +127,20 @@ def overview_page(request: Request, ctx: Ctx):
     retired_notices = retired.notices(ctx.state)
     sync_off = not c.service("sync")
     wf_attention = not _wf_done(secrets_) and checklist is None
+    broker_attention = _broker_attention(configured)
+    # The overview never presents the never-done optional certificate step as outstanding (the broker
+    # page keeps the full checklist, with the hide control); its card below also only shows while a
+    # required step is still missing, so no counter can contradict "nothing needs attention".
+    overview_checklist = [item for item in checklist if not item.get("never_done")] \
+        if checklist is not None else None
     needs_attention = bool(unavailable or wf_attention or update or retired_notices or sync_off
-                           or _broker_attention(configured)
+                           or broker_attention
                            or [r for r in rows if r["pending"] or (r["on"] and r["missing"])]
                            or (funds.get("pending") or 0)
                            or (c.service("xray") and xray_status and not xray_status.get("ok")))
     return ctx.render(request, "overview.html", brokers=configured, brokers_unavailable=unavailable,
-                      broker_attention=_broker_attention(configured), services=rows, funds=funds,
-                      checklist=checklist, sync_off=sync_off, update=update,
+                      broker_attention=broker_attention, services=rows, funds=funds,
+                      checklist=overview_checklist, sync_off=sync_off, update=update,
                       retired_notices=retired_notices, wf_attention=wf_attention,
                       xray_status=xray_status, xray_on=c.service("xray"),
                       needs_attention=needs_attention)
@@ -176,7 +181,7 @@ def _checklist(ctx: AppContext, c: config_mod.Config, secrets_: dict, brokers: l
         {"text": N_("Optional: Master-Passphrase setzen"), "href": "/security", "optional": True,
          "done": crypto.passphrase_enabled(ctx.data_dir)},
         {"text": N_("Optional: dem Zertifikat der Oberfläche vertrauen"), "href": "/security", "optional": True,
-         "done": False},
+         "done": False, "never_done": True},
     ]
 
 

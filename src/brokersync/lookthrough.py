@@ -315,7 +315,7 @@ def _fill_ters(snapshot: FundSnapshot, sources: acquisition.Pass, deadline: floa
     first), and its countries and industries - the last resort for Wealthfolio's taxonomies (``_write_asset``)."""
     for p in snapshot.depot.positions:
         fact = snapshot.facts(p["id"])
-        if (only and p["id"] != only) or not p["isin"] or not (fact.has_list or fact.is_fund):
+        if (only and p["id"] != only) or not p["isin"] or not fact.is_etf:
             continue
         if not force and _days(fact.ter_asked_at) < TER_DAYS:
             continue  # asked lately (with or without an answer)

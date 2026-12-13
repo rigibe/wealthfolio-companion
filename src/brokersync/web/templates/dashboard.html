@@ -1,7 +1,6 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% block title %}{{ _("Broker") }}{% endblock %}
 {% block head %}{% if refresh %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
 {% block content %}
-{% set LIGHT = {"green": _("alles in Ordnung"), "yellow": _("bitte ansehen"), "red": _("Handlungsbedarf"), "grey": _("noch kein Abruf")} %}
 {% for n in retired_notices %}
 <div class="card">
   <h2>{{ _("{label} entfernt", label=n.label) }}</h2>
@@ -59,14 +58,14 @@
 {% else %}<p class="muted">{{ _("Automatischer Abruf:") }} {% if next_run %}{{ _("nächster Lauf {when}", when=next_run) }}{% else %}{{ _("täglich") }}{% endif %}{% if brokers | selectattr("has_credentials") | rejectattr("config.enabled") | list %} · {{ _("Broker ohne automatischen Abruf nur einzeln") }}{% endif %}.</p>{% endif %}
 
 {% if wf_missing and not checklist %}
-<div class="card"><div class="card-head"><span class="light red" role="img" aria-label="{{ _('Status: {s}', s=LIGHT['red']) }}"></span><h2>{{ _("Wealthfolio nicht verbunden") }}</h2></div>
+<div class="card"><div class="card-head"><span class="light red" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT['red'])) }}"></span><h2>{{ _("Wealthfolio nicht verbunden") }}</h2></div>
   <div class="actions"><a class="button" href="/setup/wealthfolio">{{ _("Wealthfolio verbinden") }}</a></div></div>
 {% endif %}
 
 {% for b in brokers if b.config.enabled or b.has_credentials %}
 <div class="card" id="broker-{{ b.key }}">
   <div class="card-head">
-    <span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[b.light]) }}" title="{{ LIGHT[b.light] }}"></span>
+    <span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT[b.light])) }}" title="{{ _(LIGHT[b.light]) }}"></span>
     <h2>{{ b.label }}</h2>
     {% if not b.config.enabled %}<span class="status off">{{ _("nur manuell") }}</span>{% endif %}
   </div>
@@ -76,9 +75,8 @@
   </p>
   {% if b.light in ("yellow", "red") %}
   <ul class="reasons">{% for text, target in b.reasons %}<li>
-    {%- if target == "login" %}<a href="/brokers/{{ b.key }}/login?run=1">{{ text }}</a>
-    {%- elif target == "unknown" %}<a href="/unknown">{{ text }}</a>
-    {%- elif target == "check" %}<a href="/check#broker-{{ b.key }}">{{ text }}</a>
+    {%- set href = broker_reason_href(b.key, target) %}
+    {%- if href %}<a href="{{ href }}">{{ text }}</a>
     {%- else %}{{ text }}{% endif %}</li>{% endfor %}</ul>
   {% endif %}
   {% if b.last and b.last.message and b.last.status != "ok" %}
@@ -106,7 +104,7 @@
   </div>
 </div>
 {% else %}
-<div class="card"><div class="card-head"><span class="light grey" role="img" aria-label="{{ _('Status: {s}', s=LIGHT['grey']) }}"></span><h2>{{ _("Noch kein Broker") }}</h2></div>
+<div class="card"><div class="card-head"><span class="light grey" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT['grey'])) }}"></span><h2>{{ _("Noch kein Broker") }}</h2></div>
   <div class="actions"><a class="button" href="/brokers">{{ _("Broker einrichten") }}</a></div></div>
 {% endfor %}
 

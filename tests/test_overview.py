@@ -27,9 +27,13 @@ def test_first_setup_on_the_overview_is_tailored_and_marks_the_optional_parts(tm
     assert 'href="/setup/wealthfolio">Wealthfolio verbinden</a>' in page
     assert 'href="/brokers">Ersten Broker einrichten</a>' in page
     assert 'href="/notifications">Benachrichtigungen einrichten (für TAN-Anfragen und Fehler)</a>' in page
-    # The optional steps are named optional, on services too - nothing obliges enabling everything.
+    # The optional steps are named optional, on services too - nothing obliges enabling everything. The
+    # certificate step is never done by construction, so the overview never presents it as outstanding
+    # (it stays on the broker page's checklist, with its hide control); the card links there instead.
     assert '<span class="status off">optional</span>' in page
-    assert "Optional: Master-Passphrase setzen" in page and "Optional: dem Zertifikat der Oberfläche vertrauen" in page
+    assert "Optional: Master-Passphrase setzen" in page
+    assert "Optional: dem Zertifikat der Oberfläche vertrauen" not in page
+    assert 'href="/broker">Einrichtung auf der Seite Broker ansehen</a>' in page
     assert client.get("/").text.count("optional") >= 3
     # Cold depot: positions are being read - never a fabricated "0 without a list".
     assert "Die Positionen werden gerade gelesen." in page
@@ -45,6 +49,30 @@ def test_first_setup_on_the_overview_is_tailored_and_marks_the_optional_parts(tm
     assert 'href="/setup/wealthfolio">Wealthfolio verbinden</a>' not in page
     assert 'href="/services/logos#token">Erst unten einen logo.dev-Schlüssel eintragen.</a>' in page
     assert "optional" in page.split("Logos")[1].split("</tr>")[0]
+
+
+def test_the_overview_shows_no_setup_card_once_every_completable_step_is_done(tmp_path, monkeypatch):
+    # #28 review: with Wealthfolio connected, a broker set up, notifications named and a passphrase set,
+    # only the never-done optional certificate step could remain - the overview must not list it forever
+    # beside a "3 von 3 erledigt" counter (or beside "no action needed"). The broker page keeps the full
+    # checklist, hide control included, unchanged.
+    from types import SimpleNamespace
+
+    from brokersync.web.routes import overview as overview_route
+
+    client, _, _ = make_with_broker(tmp_path, safe=False)
+    # Only _checklist's view of the passphrase: the real one would lock the UI (no cached key in tests).
+    monkeypatch.setattr(overview_route, "crypto", SimpleNamespace(passphrase_enabled=lambda _dir: True))
+    config_mod.update(tmp_path, lambda c: (setattr(c, "ntfy_topic", "topic"),
+                                           setattr(c, "services", {"sync": True})))
+    page = client.get("/").text
+    assert "Einrichtung:" not in page and "von 3 erledigt" not in page
+    assert "Optional: dem Zertifikat der Oberfläche vertrauen" not in page
+    assert "Gerade kein Handlungsbedarf" in page
+    assert 'href="/broker"' in page  # onward to the page that owns the broker/checklist details
+    dashboard = client.get("/broker").text
+    assert "Optional: dem Zertifikat der Oberfläche vertrauen" in dashboard
+    assert "Einrichtung: 3 von 3 erledigt" in dashboard and 'action="/checklist/hide"' in dashboard
 
 
 def test_a_failing_broker_is_prioritised_with_links_to_where_it_is_fixed(tmp_path):
