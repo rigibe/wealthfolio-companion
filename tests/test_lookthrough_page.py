@@ -246,6 +246,37 @@ def test_the_overlap_of_two_funds_is_a_heatmap_and_no_sector_is_shown(tmp_path):
     assert '<th scope="col">Sektor</th>' not in page and "United States · IT" not in page
 
 
+def test_the_etf_value_coverage_is_shown_apart_from_the_fund_count(tmp_path, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})  # the shipped list would read the fake position as a fund
+    client, token = _client(tmp_path)
+    page = client.get("/lookthrough").text  # the one fake position is no fund: its name says so
+    assert "0 ETFs durchleuchtet · 0 ohne Positionsliste · 1 Einzelwerte" in page
+    assert "ETF-Wertabdeckung: nicht anwendbar (keine ETFs)." in page
+    depot = client.app.inner.state.ctx.depot
+    depot.positions.append(dict(depot.positions[0], id="fund-2", name="iShares Second ETF",
+                                isin="IE00BJ5JNY98", value=Decimal("15")))
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})  # 90 % of its 5 EUR listed
+    page = client.get("/lookthrough").text
+    assert "1 ETFs durchleuchtet · 1 ohne Positionsliste · 0 Einzelwerte" in page  # the count, as before
+    # The value-weighted measure apart from it: 4.50 of the 20 EUR of ETF value represented.
+    assert "ETF-Wertabdeckung: 22,50 % des ETF-Werts ist durch Positionslisten vertreten." in page
+
+
+def test_a_synthetic_list_is_not_counted_towards_the_etf_value_coverage(tmp_path, seed_fund):
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, "Example ETF",
+              [["US0378331005", "Example Inc", "0.999", "US", "IT", "EUR"]],
+              status="ok", issuer="iShares", note="swap")
+    page = client.get("/lookthrough").text
+    assert "1 ETFs durchleuchtet · 0 ohne Positionsliste · 0 Einzelwerte" in page
+    assert "ETF-Wertabdeckung: nicht verfügbar." in page  # only a basket list: no truthful percentage
+    assert "Eine synthetische Liste (5,00 EUR) ist nicht gezählt." in page
+    assert "Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds" in page  # warning intact
+
+
 def test_a_fetch_going_on_shows_its_progress(tmp_path):
     import json
 

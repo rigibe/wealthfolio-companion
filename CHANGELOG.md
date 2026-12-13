@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **X-Ray: ETF value coverage (#29).** Beside the count of funds with and without a holdings list, the page now shows what share of the *value* invested in ETFs their lists represent: each fund contributes its value times the weight its list states (clamped - an incomplete list counts only its represented portion and is never scaled up, a rounded overweight one at most itself), a missing list counts with nothing represented, and direct holdings and cash never enter the denominator. Synthetic basket lists (swap/fund holdings) are counted in neither sum and named apart with their value - when nothing countable remains the coverage is shown as unavailable rather than as a percentage, and with no ETFs as not applicable. Exposures, findings and the X-Ray addon are unchanged.
+
 ## 0.1.0b23
 
 - **Wealthfolio look (#25): the UI follows the instance's theme.** Companion now reads `themeId` from Wealthfolio's `GET /settings` next to the font and renders in that palette — all eight curated themes (Signature, Classic, Ember, Cupertino, Newspaper, Cyber, Terminal, Poster), light and dark, with Classic as the fallback. On wide screens the main navigation becomes a vertical icon rail with fluid content beside it, as in Wealthfolio's sidebar navigation; below 1024px and on phones the layout is unchanged. No scripts or external assets are added, and no page shows new content.
