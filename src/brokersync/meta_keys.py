@@ -46,7 +46,8 @@ PROGRESS = MetaKey("progress", "json", False,
                    "the run going on: {broker, label, phase, n, m, since}, gone after it (overview, #104)")
 CHECKLIST_HIDDEN = MetaKey("checklist-hidden", "flag", False, "the setup checklist of the overview was hidden (#110)")
 FUND = MetaKey("fund", "json", False,
-               "look-through: where a Wealthfolio asset's holdings come from: {source, url, status, at, error}")
+               "look-through: a Wealthfolio asset's fund snapshot as recorded by fund_snapshot "
+               "(status, source, list origin, TER, breakdowns; the format older versions wrote, unchanged)")
 FUNDS_LAST = MetaKey("funds:last", "json", False,
                      "X-Ray: the last fetch of the funds' lists: {at, fetched, none, failed, finder, error}")
 FUNDS_PROGRESS = MetaKey("funds:progress", "json", False,

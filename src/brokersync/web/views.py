@@ -78,7 +78,9 @@ def utc_iso(value) -> str:
 
 def money(value, lang: str = "de") -> str:
     """German number format: 1.234,56 (English: 1,234.56) - anything that isn't a finite number is shown as
-    it is (#106)."""
+    it is (#106). For a finite number the German branch is the formatting the core unknown-booking
+    module's ``_money_de`` also applies (always German there); core must not import this web layer, so
+    both are stated and pinned side by side in tests."""
     try:
         number = Decimal(str(value))
     except InvalidOperation:
@@ -87,44 +89,6 @@ def money(value, lang: str = "de") -> str:
         return str(value)
     english = f"{number:,.2f}"
     return english if lang == "en" else english.replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def _amount(text) -> str:
-    """'-12.5 EUR' -> '-12,50 EUR'; anything that isn't a number stays as it is."""
-    parts = str(text).split()
-    try:
-        number = money(Decimal(parts[0].replace(",", ".") if parts[0].count(",") == 1 and "." not in parts[0]
-                               else parts[0]))
-    except (InvalidOperation, IndexError):
-        return str(text)
-    return " ".join([number, *parts[1:]])
-
-
-# What the adapters put into an unknown booking's payload, by meaning. The payloads keep only what
-# is needed to book it by hand (`State.add_unknown` masks IBANs and long numbers).
-AMOUNT_KEYS = ("betrag", "Ausmachender Betrag", "kurswert")
-SECURITY_KEYS = ("Bezeichnung", "isin", "ISIN", "related_isin")
-SHARES_KEYS = ("stück", "quantity", "Nominal / Stück")
-TEXT_KEYS = ("title", "subtitle", "buchungstext", "verwendungszweck", "hinweis", "status")
-
-
-def _first(payload: dict, keys: tuple[str, ...]) -> list[str]:
-    return [str(payload[k]) for k in keys if payload.get(k) not in (None, "")]
-
-
-def describe_unknown(payload: dict | None) -> dict[str, str]:
-    """The fields of an unknown booking someone needs to enter it by hand: amount, security, shares, text."""
-    payload = payload or {}
-    amount = _first(payload, AMOUNT_KEYS)
-    securities = list(dict.fromkeys(_first(payload, SECURITY_KEYS)))
-    shares = _first(payload, SHARES_KEYS)
-    texts = list(dict.fromkeys(_first(payload, TEXT_KEYS)))
-    return {
-        "amount": _amount(amount[0]) if amount else "",
-        "security": " · ".join(securities),
-        "shares": shares[0] if shares else "",
-        "text": " · ".join(texts),
-    }
 
 
 # How old the last run may be before the overview turns yellow: the timer runs daily.

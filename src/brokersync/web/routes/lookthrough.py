@@ -2,7 +2,7 @@
 how the funds overlap, and the cluster risks over the user's limits.
 
 The positions of all Wealthfolio accounts are read in the background (#104) and kept for ``READ_SECONDS``.
-A fund counts as one once its holdings list is there - fetched from its issuer (``lookthrough.fetch``)
+A fund counts as one once its holdings list is there - fetched from its issuer (``acquisition.Pass.fetch``)
 or uploaded; until then it is one line of its own, never guessed.
 """
 
@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUpload
 
-from ... import lookthrough, meta_keys, xray
+from ... import acquisition, exposure, fund_snapshot, lookthrough, meta_keys, xray
 from ...sync import AlreadyRunning
 from ...wealthfolio import WealthfolioError
 from .. import inputs
@@ -91,9 +91,6 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
-_allocation = lookthrough._display_allocation  # retained for callers of the existing route helper
-
-
 def read_soon(request: Request, ctx: AppContext) -> None:
     """The depot's positions read again in the background when older than ``READ_SECONDS``."""
     if time.time() - ctx.depot_at > READ_SECONDS:
@@ -107,35 +104,40 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     read_soon(request, ctx)
     c = ctx.cfg()
     depot, state = ctx.depot, ctx.state
-    funds = state.funds()
-    holdings = lookthrough.holdings(state, depot)
+    snapshot = fund_snapshot.FundSnapshot(state, depot)
+    facts = {fact.asset_id: fact for fact in snapshot.all()}
+    holdings = snapshot.holdings()
     rows = xray.exposures(holdings)
-    with_list = sorted((h for h in holdings if h.id in funds), key=lambda h: -h.value)
+    with_list = sorted((h for h in holdings if facts[h.id].has_list), key=lambda h: -h.value)
     total = sum((p["value"] for p in depot.positions), Decimal(0))
     limits = lookthrough.limits(c.xray_limits)
     accepted = lookthrough.accepted(state)
     cost = lookthrough.cost(state, depot, c)
     found = xray.findings(holdings, limits, depot.base, depot.cash, cost.rate)
-    status = {p["id"]: lookthrough.status(state, p["id"]) for p in depot.positions}
-    etfs = [p for p in depot.positions if p["id"] in funds or lookthrough.is_fund(p, status[p["id"]])]
-    pending = [p for p in etfs if p["id"] not in funds]
+    prepared = snapshot.prepared()
+    positions = [(p["id"], p["value"]) for p in depot.positions]
+    etfs = [p for p in depot.positions if facts[p["id"]].has_list or facts[p["id"]].is_fund]
+    pending = [p for p in etfs if not facts[p["id"]].has_list]
     # The matrix holds stocks only: a fund still without its list is named below it, never a row of its own.
     waiting = {p["isin"] or p["id"] for p in pending}
     stocks = [r for r in rows if r.key != xray.UNASSIGNED and r.key not in waiting]
     top = top if top in TOPS else TOPS[0]
     return ctx.render(
-        request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions, funds=funds,
-        status=status, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
-        issuers={p["id"]: lookthrough.issuer(p, status[p["id"]]) for p in etfs},
+        request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions,
+        facts=facts, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
+        issuers={p["id"]: facts[p["id"]].issuer for p in etfs},
         last=lookthrough.last_pass(state),
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
-        matrix_open="top" in request.query_params, full=fund if fund in funds else "",
+        matrix_open="top" in request.query_params,
+        full=fund if fund in facts and facts[fund].has_list else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
-        allocations=[(N_("Länder"), _allocation(depot.positions, funds, status, "country")),
-                     (N_("Sektoren"), _allocation(depot.positions, funds, status, "sector"))],
+        allocations=[(label, exposure.display(prepared, positions, attribute=attribute))
+                     for label, attribute in ((N_("Länder"), "country"), (N_("Sektoren"), "sector"))],
         more_funds=len(with_list) > COLUMNS, count=len(stocks),
-        largest={k: sorted(f["constituents"], key=lambda c: -Decimal(c[2])) for k, f in funds.items()},
-        countries={k: any(c[3] for c in f["constituents"]) for k, f in funds.items()},  # iShares' file names none
+        largest={k: sorted(fact.constituent_rows, key=lambda c: -Decimal(c[2]))
+                 for k, fact in facts.items() if fact.has_list},
+        countries={k: any(c.country for c in fact.constituents)  # iShares' file names none
+                   for k, fact in facts.items() if fact.has_list},
         unassigned=next((r for r in rows if r.key == xray.UNASSIGNED), None),
         names={h.id: h.name for h in holdings}, effective=xray.effective_count(rows), fund_list=with_list,
         overlap={(a.id, b.id): xray.overlap(a, b) for a, b in combinations(with_list, 2)},
@@ -143,7 +145,9 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         risks=[f for f in found if f.key not in accepted], accepted=[f for f in found if f.key in accepted],
         kind=KIND, cfg=c, limit_fields=LIMIT_FIELDS, limits=limits, base=depot.base, cost=cost,
         cost_by={k.id: k for k in cost.positions},
-        ters={p["id"]: lookthrough.ter(lookthrough.status(state, p["id"])) for p in depot.positions},
+        ters={p["id"]: (facts[p["id"]].ter, facts[p["id"]].ter_source) for p in depot.positions},
+        manual_ter={p["id"]: str(facts[p["id"]].manual_ter) if facts[p["id"]].manual_ter is not None else ""
+                    for p in depot.positions},
         cost_fields=COST_FIELDS, brokers=[k for k in c.brokers if k in ctx.adapters],
         typed=lambda raw, percent: _typed(raw, percent, language(request)),
         reading=ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen")),
@@ -223,7 +227,8 @@ def lookthrough_ter(request: Request, ctx: Ctx, asset_id: str = Form(...), ter: 
                                maximum=Decimal(5)) if ter.strip() else None
     except inputs.Invalid as e:
         return redirect(request, "/lookthrough", e.text(language(request)), "error")
-    lookthrough.set_status(ctx.state, asset_id, ter_manual=str(value / 100) if value is not None else "")
+    fund_snapshot.FundSnapshot(ctx.state, ctx.depot).set_manual_ter(
+        asset_id, value / 100 if value is not None else None)
     return redirect(request, "/lookthrough", tr(request, "Gespeichert."))
 
 
@@ -267,10 +272,9 @@ async def lookthrough_upload(request: Request, ctx: Ctx):
         return redirect(request, "/lookthrough", tr(request, "Die Datei ist zu groß (höchstens 5 MB)."), "error")
     try:
         lines = await run_in_threadpool(lookthrough.parse_file, data)  # never on the event loop: the UI stays
-    except (ValueError, lookthrough.SourceError) as e:
+    except (ValueError, acquisition.SourceError) as e:
         return redirect(request, "/lookthrough", tr(request, str(e)), "error")
-    ctx.state.set_fund(asset_id, position["name"], lookthrough.rows(lines))
-    lookthrough.set_status(ctx.state, asset_id, status="upload", source="Upload", url="", error="", lines=len(lines))
+    fund_snapshot.FundSnapshot(ctx.state, ctx.depot).record_upload(asset_id, lines)
     total = sum((c.weight for c in lines), Decimal(0)) * 100
     log.info("look-through: holdings file of %s, %d lines", asset_id, len(lines))
     text = tr(request, "{name}: {n} Positionen gelesen, zusammen {sum} % des Fonds.", name=position["name"],

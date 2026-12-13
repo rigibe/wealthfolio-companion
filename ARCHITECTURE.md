@@ -61,7 +61,7 @@ Important modules include:
 | vault.py / config.py | Encrypted credentials and settings |
 | reconcile.py / coverage.py | Compares broker history and Wealthfolio activities |
 | notify.py | Sends notifications through ntfy |
-| lookthrough.py / xray.py | ETF holdings, exposure, overlap, and concentration analysis |
+| lookthrough.py / fund_snapshot.py / xray.py | ETF holdings, the fund snapshot (per-position facts and their recording), exposure, overlap, and concentration analysis |
 | costs.py | Investment-cost estimates |
 | assets.py / firds.py | ISIN-to-asset mapping, completing missing ISINs and asset classes in Wealthfolio |
 | logos.py / spending.py / xray_addon.py | The remaining optional services: logos, spending tracker, fund lists for the X-Ray addon |

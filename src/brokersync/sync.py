@@ -30,13 +30,16 @@ from pathlib import Path
 
 from . import (
     __version__,
+    acquisition,
     appearance,
     coverage,
     crypto,
+    fund_snapshot,
     lookthrough,
     meta_keys,
     retired,
     spending,
+    unknown_booking,
     updates,
     xray,
     xray_addon,
@@ -166,7 +169,7 @@ class Syncer:
     def __init__(self, data_dir: Path, *, wealthfolio: Callable[[str, str | None], WealthfolioClient] | None = None,
                  notifier: Notifier | None = None, adapters: dict[str, type[BrokerAdapter]] | None = None,
                  logo_source: Callable[[str], logos_mod.LogoDev] | None = None,
-                 fund_sources: Callable[[], lookthrough.Sources] | None = None):
+                 fund_sources: Callable[[], acquisition.Pass] | None = None):
         self.data_dir = Path(data_dir)
         self.vault = Vault(self.data_dir)
         self.state = State(self.data_dir)
@@ -182,7 +185,7 @@ class Syncer:
         self._manual = False  # the current run was started in the UI (a rate limit doesn't hold it back, #149)
         self._progress: dict = {}  # the broker being fetched, for the overview (#104)
         self._logo_source = logo_source or logos_mod.LogoDev
-        self._fund_sources = fund_sources or lookthrough.Sources
+        self._fund_sources = fund_sources or acquisition.Pass
 
     def _consent_existing(self) -> None:
         """Brokers with a ``consent`` set up before it existed (0.23.0, #112): their credentials were saved
@@ -348,9 +351,10 @@ class Syncer:
                 self._write_xray_addon(wf, depot, cfg)
             if not depot.positions and not depot.cash:  # Wealthfolio answered nothing: keep what was notified
                 return result
-            if not self.state.funds():  # no list yet: every ETF would count as one stock, a false alarm
+            snapshot = fund_snapshot.FundSnapshot(self.state, depot)
+            if not snapshot.any_funds:  # no list yet: every ETF would count as one stock, a false alarm
                 return result
-            found = xray.findings(lookthrough.holdings(self.state, depot), lookthrough.limits(cfg.xray_limits),
+            found = xray.findings(snapshot.holdings(), lookthrough.limits(cfg.xray_limits),
                                   depot.base, depot.cash, lookthrough.cost(self.state, depot, cfg).rate)
             new = lookthrough.new_risks(self.state, found)
             if new:
@@ -618,7 +622,22 @@ class Syncer:
             stored = self.state.meta(meta_keys.HISTORY_START(key))
             adapter.history_read = date.fromisoformat(stored) if stored else None
             adapter.full_giro = bool(adapter.giro_with_spending and run.bcfg.spending)
-            done = {t: history_mod.completion(t, c) for (_, t), c in self.state.completions(key).items()}
+            # A stored completion that no longer passes the kind rules (half-valid, hand-edited) is
+            # contained per transaction - reported as failed like a mapping refusal in _sync_tx, never
+            # booked with defaulted numbers and never silently dropped (it stays stored until the user
+            # fixes or withdraws it on *Unbekannt*) - so one bad completion cannot abort this broker's
+            # whole run, let alone the others. Its adapter transaction, if the broker still lists it,
+            # stays an unknown event for _prepare to report.
+            done = {}
+            for (_, tx_id), stored_completion in self.state.completions(key).items():
+                try:
+                    done[tx_id] = unknown_booking.to_transaction(tx_id, stored_completion)
+                except unknown_booking.Rejected as e:
+                    run.result.failed += 1
+                    run.result.messages.append(
+                        f"{tx_id}: gespeicherte Vervollständigung ungültig ({e.field}: {e.code})")
+                    log.warning("%s: stored completion %s rejected (%s: %s) - not booked, kept for *Unbekannt*",
+                                key, tx_id, e.field, e.code)
             # A completed unknown booking replaces the adapter's own (same id).
             run.transactions = ([t for t in adapter.get_transactions(run.since) if t.id not in done]
                                 + list(done.values()) + self._openings(key))

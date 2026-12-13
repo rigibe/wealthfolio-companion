@@ -3,26 +3,26 @@
 
 from decimal import Decimal
 
-from ucits_etf_issuer_holdings import FundNotFound
-
-from brokersync.lookthrough import SourceError, Sources
-from brokersync.ucits_source import SafeTransport, invesco_holdings
+from brokersync.acquisition import ListNote, NoSource, Pass, SourceError
 
 ISIN = "IE000716YHJ7"  # public library contract example
 
 
 def main() -> int:
-    sources = Sources(timeout=15)
-    transport = SafeTransport(sources)
+    fetch_pass = Pass(timeout=15)
     try:
-        lines, kind = invesco_holdings(ISIN, transport=transport)
-    except (FundNotFound, SourceError):
-        print(f"Invesco {ISIN}: unavailable ({transport.error or 'no usable holdings'}); no data changed")
+        result = fetch_pass.fetch(ISIN, by="Invesco")
+    except NoSource:
+        print(f"Invesco {ISIN}: unavailable (no usable holdings); no data changed")
+        return 1
+    except SourceError as e:
+        print(f"Invesco {ISIN}: unavailable ({e}); no data changed")
         return 1
     finally:
-        sources.close()
-    total = sum((line.weight for line in lines), Decimal(0))
-    print(f"Invesco {ISIN}: {len(lines)} holdings ({kind} list), {total * 100:.2f}% total")
+        fetch_pass.close()
+    kind = "fund" if result.note is ListNote.FUND_HOLDINGS else "index"
+    total = sum((c.weight for c in result.constituents), Decimal(0))
+    print(f"Invesco {ISIN}: {len(result.constituents)} holdings ({kind} list), {total * 100:.2f}% total")
     return 0
 
 

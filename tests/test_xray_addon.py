@@ -6,7 +6,7 @@ from decimal import Decimal as D
 import pytest
 
 from brokersync import config as config_mod
-from brokersync import lookthrough, meta_keys, xray_addon
+from brokersync import meta_keys, xray_addon
 from brokersync.lookthrough import Depot
 from brokersync.state import State
 from brokersync.wealthfolio import StorageUnsupported, WealthfolioClient
@@ -28,12 +28,12 @@ def _depot():
         {"id": "a-sap", "isin": "DE0007164600", "name": "SAP SE", "currency": "EUR", "value": D(20)}])
 
 
-def _state(tmp_path, lines=None):
+def _state(tmp_path, seed_fund, lines=None):
     state = State(tmp_path)
-    state.set_fund("a-world", "World", lines or [["US0378331005", "APPLE INC", "0.05", "US", "IT", "USD"],
-                                                 ["~X", 'Müller "AG"', "0.01", "DE", "Industrials", "EUR"]])
-    lookthrough.set_status(state, "a-world", status="ok", source="iShares", ter="0.002", ter_source="iShares")
-    lookthrough.set_status(state, "a-ubs", status="none", error="")
+    seed_fund(state, "a-world", "World", lines or [["US0378331005", "APPLE INC", "0.05", "US", "IT", "USD"],
+                                                   ["~X", 'Müller "AG"', "0.01", "DE", "Industrials", "EUR"]],
+              status="ok", issuer="iShares", ter="0.002", ter_source="iShares")
+    seed_fund(state, "a-ubs", status="none", error="")
     return state
 
 
@@ -53,11 +53,11 @@ def _read(fake):
     return index, lines
 
 
-def test_a_large_fund_is_split_under_the_limit_and_reads_back_whole(tmp_path):
+def test_a_large_fund_is_split_under_the_limit_and_reads_back_whole(tmp_path, seed_fund):
     lines = [[f"XS{i:010d}", f'Größe "Ölkonzern" Nr. {i} ' + "ä" * 40, "0.0002", "DE", "Energie", "EUR"]
              for i in range(4000)]
     fake = FakeWealthfolio()
-    result = xray_addon.write(_state(tmp_path, lines), _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
+    result = xray_addon.write(_state(tmp_path, seed_fund, lines), _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
     index, read = _read(fake)
     f = index["funds"]["a-world"]
     assert f["parts"] > 1 and read["a-world"] == lines and result.written == f["parts"] + 1
@@ -65,9 +65,9 @@ def test_a_large_fund_is_split_under_the_limit_and_reads_back_whole(tmp_path):
     assert f["coverage"] == "0.8000" and f["ter"] == "0.002" and f["ter_source"] == "issuer"
 
 
-def test_the_index_names_isins_and_why_a_fund_has_no_list_never_values(tmp_path):
+def test_the_index_names_isins_and_why_a_fund_has_no_list_never_values(tmp_path, seed_fund):
     fake = FakeWealthfolio()
-    xray_addon.write(_state(tmp_path), _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
+    xray_addon.write(_state(tmp_path, seed_fund), _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
     index, read = _read(fake)
     assert index["schema"] == 1 and index["base_currency"] == "EUR" and index["generation"] == 1
     assert index["isins"] == {"a-world": "IE00B4L5Y983", "a-ubs": "LU0000000000", "a-sap": "DE0007164600"}
@@ -77,9 +77,22 @@ def test_the_index_names_isins_and_why_a_fund_has_no_list_never_values(tmp_path)
     assert "1000" not in raw and "value" not in json.dumps(index)
 
 
-def test_unchanged_writes_nothing_a_change_switches_generation_parts_first(tmp_path):
+def test_the_index_note_is_the_stored_spelling_never_recorded_is_null(tmp_path, seed_fund):
+    # The frozen contract mapping: a recorded note emits its plain string, a fund whose note was never
+    # recorded emits null - ListNote inside must not change either byte.
     fake = FakeWealthfolio()
-    state = _state(tmp_path)
+    state = _state(tmp_path, seed_fund)  # a-world seeded without a note
+    xray_addon.write(state, _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
+    assert _read(fake)[0]["funds"]["a-world"]["note"] is None
+    seed_fund(state, "a-world", "World", [["US0378331005", "APPLE INC", "0.05", "US", "IT", "USD"]],
+              status="ok", issuer="iShares", note="swap")
+    xray_addon.write(state, _wf(fake), _depot(), {}, "t2")
+    assert _read(fake)[0]["funds"]["a-world"]["note"] == "swap"
+
+
+def test_unchanged_writes_nothing_a_change_switches_generation_parts_first(tmp_path, seed_fund):
+    fake = FakeWealthfolio()
+    state = _state(tmp_path, seed_fund)
     xray_addon.write(state, _wf(fake), _depot(), {}, "t1")
     fake.storage_log.clear()
     assert xray_addon.write(state, _wf(fake), _depot(), {}, "t2").skipped
@@ -94,9 +107,9 @@ def test_unchanged_writes_nothing_a_change_switches_generation_parts_first(tmp_p
     assert index["generation"] == 2 and read["a-world"][0][2] == "0.06" and len(_stored(fake)) == 2
 
 
-def test_a_failed_part_keeps_the_old_index_a_failed_delete_is_done_later(tmp_path):
+def test_a_failed_part_keeps_the_old_index_a_failed_delete_is_done_later(tmp_path, seed_fund):
     fake = FakeWealthfolio()
-    state = _state(tmp_path)
+    state = _state(tmp_path, seed_fund)
     xray_addon.write(state, _wf(fake), _depot(), {}, "t1")
     h = xray_addon.asset_hash("a-world")
     state.set_fund("a-world", "World", [["US0378331005", "APPLE INC", "0.07", "US", "IT", "USD"]])
@@ -112,9 +125,9 @@ def test_a_failed_part_keeps_the_old_index_a_failed_delete_is_done_later(tmp_pat
     assert state.meta(meta_keys.XRAY_ADDON_STALE()) is None and f"xray:f:{h}:1:0" not in _stored(fake)
 
 
-def test_an_uninstalled_addon_gets_everything_again_and_clear_removes_all(tmp_path):
+def test_an_uninstalled_addon_gets_everything_again_and_clear_removes_all(tmp_path, seed_fund):
     fake = FakeWealthfolio()
-    state = _state(tmp_path)
+    state = _state(tmp_path, seed_fund)
     xray_addon.write(state, _wf(fake), _depot(), {}, "t1")
     fake.storage.clear()  # Wealthfolio removes an addon's storage on uninstall
     xray_addon.write(state, _wf(fake), _depot(), {}, "t2")
@@ -123,14 +136,14 @@ def test_an_uninstalled_addon_gets_everything_again_and_clear_removes_all(tmp_pa
     assert _stored(fake) == {}
 
 
-def test_the_service_is_off_unless_switched_on_and_says_when_wealthfolio_is_too_old(tmp_path):
+def test_the_service_is_off_unless_switched_on_and_says_when_wealthfolio_is_too_old(tmp_path, seed_fund):
     from .test_sync import setup
 
     fake = FakeWealthfolio()
     syncer, _ = setup(tmp_path, fake)
     cfg = config_mod.load(tmp_path)
     assert cfg.services is None and not cfg.service("xray") and cfg.service("sync")  # set up before: stays off
-    state = _state(tmp_path)
+    state = _state(tmp_path, seed_fund)
     syncer.state = state
     with _wf(fake) as wf:
         syncer._write_xray_addon(wf, _depot(), cfg)

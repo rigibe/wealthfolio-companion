@@ -2,7 +2,7 @@
 and ``fund_products.json``: ISIN -> Vanguard portfolio id and VanEck holdings block (issuers whose source needs an
 id of its own).
 
-Usage: python3 scripts/ishares_products.py             # asks the fund finders (lookthrough.ISHARES_SCREENERS)
+Usage: python3 scripts/ishares_products.py             # asks the fund finders (acquisition.ISHARES_SCREENERS)
        python3 scripts/ishares_products.py FILE ...    # or reads answers saved before (curl -o FILE <finder>)
 
 Every number already in the file stays (a product's number never changes; a closed fund only stops answering).
@@ -13,52 +13,44 @@ import json
 import sys
 from pathlib import Path
 
-import httpx
-
-from brokersync import lookthrough
+from brokersync import acquisition
 
 
-def answers(paths: list[str]):
+def answers(paths: list[str], fetch_pass: acquisition.Pass):
     if paths:
         for path in paths:
             yield path, Path(path).read_bytes()
         return
-    with httpx.Client(timeout=300, follow_redirects=True, headers={"User-Agent": lookthrough.BROWSER}) as http:
-        for url in lookthrough.ISHARES_SCREENERS:
-            try:
-                r = http.get(url)
-            except httpx.HTTPError as e:
-                print(f"{url}: {type(e).__name__}", file=sys.stderr)
-                continue
-            print(f"{url[:60]}…: HTTP {r.status_code}, {len(r.content)} bytes", file=sys.stderr)
-            if r.status_code == 200:
-                yield url, r.content
+    for url, data in fetch_pass.ishares_answers():
+        print(f"{url[:60]}…: {len(data)} bytes", file=sys.stderr)
+        yield url, data
 
 
-products = dict(lookthrough.KNOWN)
+fetch_pass = acquisition.Pass(timeout=300)
+products = dict(acquisition.KNOWN)
 named = 0
-for source, data in answers(sys.argv[1:]):
+for source, data in answers(sys.argv[1:], fetch_pass):
     try:
         rows = json.loads(data)
     except ValueError:
         print(f"{source}: no JSON", file=sys.stderr)
         continue
-    for isin, (number, _), _ in lookthrough.finder_rows(rows):
+    for isin, (number, _), _ in acquisition.finder_rows(rows):
         products.setdefault(isin, number)
         named += 1
 if not named:
+    fetch_pass.close()
     sys.exit("No fund finder answer named a product - nothing written.")
-lookthrough.PRODUCTS_FILE.write_text(json.dumps(dict(sorted(products.items())), indent=0) + "\n")
-print(f"{len(products)} products ({len(products) - len(lookthrough.KNOWN)} new) in {lookthrough.PRODUCTS_FILE}")
+acquisition.PRODUCTS_FILE.write_text(json.dumps(dict(sorted(products.items())), indent=0) + "\n")
+print(f"{len(products)} products ({len(products) - len(acquisition.KNOWN)} new) in {acquisition.PRODUCTS_FILE}")
 if not sys.argv[1:]:  # the other issuers whose source needs an id of its own
-    funds = {k: dict(v) for k, v in lookthrough.PRODUCTS.items()}
-    sources = lookthrough.Sources()
-    for issuer, ids in (("Vanguard", sources.vanguard_ids), ("VanEck", sources.vaneck_ids),
-                        ("ARK", sources.ark_ids)):
+    funds = {k: dict(v) for k, v in acquisition.PRODUCTS.items()}
+    for issuer in ("Vanguard", "VanEck", "ARK"):
         try:
-            for isin, fund in ids().items():
+            for isin, fund in fetch_pass.finder_ids(issuer).items():
                 funds.setdefault(issuer, {}).setdefault(isin, fund)
-        except lookthrough.SourceError as e:
+        except acquisition.SourceError as e:
             print(f"{issuer}: {e}", file=sys.stderr)
-    lookthrough.FUNDS_FILE.write_text(json.dumps(funds, indent=0, sort_keys=True) + "\n")
-    print(f"{sum(map(len, funds.values()))} ids of other issuers in {lookthrough.FUNDS_FILE}")
+    acquisition.FUNDS_FILE.write_text(json.dumps(funds, indent=0, sort_keys=True) + "\n")
+    print(f"{sum(map(len, funds.values()))} ids of other issuers in {acquisition.FUNDS_FILE}")
+fetch_pass.close()

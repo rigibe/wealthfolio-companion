@@ -37,6 +37,10 @@ class Invalid(ValueError):
         return translate(self.key, lang, **params)
 
 
+# text/decimal/isin below state the form bounds (lengths, control characters, ISIN check) that the
+# core unknown-booking module mirrors with its own Rejected codes (brokersync.unknown_booking) - core
+# must not import this web layer, so the semantics live in both places and are pinned side by side in
+# tests; change a bound here only together with unknown_booking.
 def text(value: str, label: str, *, max_len: int = MAX_TEXT) -> str:
     value = (value or "").strip()
     if len(value) > max_len:
