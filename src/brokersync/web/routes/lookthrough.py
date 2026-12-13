@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUpload
 
-from ... import lookthrough, meta_keys, xray
+from ... import exposure, lookthrough, meta_keys, xray
 from ...sync import AlreadyRunning
 from ...wealthfolio import WealthfolioError
 from .. import inputs
@@ -91,9 +91,6 @@ def _matrix(rows: list[xray.Exposure], funds: list[xray.Holding], total: Decimal
     return out
 
 
-_allocation = lookthrough._display_allocation  # retained for callers of the existing route helper
-
-
 def read_soon(request: Request, ctx: AppContext) -> None:
     """The depot's positions read again in the background when older than ``READ_SECONDS``."""
     if time.time() - ctx.depot_at > READ_SECONDS:
@@ -117,6 +114,8 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     cost = lookthrough.cost(state, depot, c)
     found = xray.findings(holdings, limits, depot.base, depot.cash, cost.rate)
     status = {p["id"]: lookthrough.status(state, p["id"]) for p in depot.positions}
+    prepared = exposure.prepare(funds, status)
+    positions = [(p["id"], p["value"]) for p in depot.positions]
     etfs = [p for p in depot.positions if p["id"] in funds or lookthrough.is_fund(p, status[p["id"]])]
     pending = [p for p in etfs if p["id"] not in funds]
     # The matrix holds stocks only: a fund still without its list is named below it, never a row of its own.
@@ -131,8 +130,8 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
         matrix_open="top" in request.query_params, full=fund if fund in funds else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
-        allocations=[(N_("Länder"), _allocation(depot.positions, funds, status, "country")),
-                     (N_("Sektoren"), _allocation(depot.positions, funds, status, "sector"))],
+        allocations=[(label, exposure.display(prepared, positions, attribute=attribute))
+                     for label, attribute in ((N_("Länder"), "country"), (N_("Sektoren"), "sector"))],
         more_funds=len(with_list) > COLUMNS, count=len(stocks),
         largest={k: sorted(f["constituents"], key=lambda c: -Decimal(c[2])) for k, f in funds.items()},
         countries={k: any(c[3] for c in f["constituents"]) for k, f in funds.items()},  # iShares' file names none

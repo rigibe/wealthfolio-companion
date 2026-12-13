@@ -166,7 +166,6 @@ FINANZFLUSS_TER = re.compile(r"Gesamtkostenquote \(TER\) von (\d+(?:,\d+)?)\s*%"
 # The same page breaks the fund down: countries (ISO code, weight in %) and its own industries (German name, weight).
 FINANZFLUSS_COUNTRY = re.compile(r'sr-only[^>]*>([A-Z]{2})</span>.*?<progress[^>]*\svalue="([\d.]+)"', re.S)
 FINANZFLUSS_SECTOR = re.compile(r'class="label[^"]*">([^<]+)</div>.*?<progress[^>]*\svalue="([\d.]+)"', re.S)
-FALLBACK_BELOW = 5000  # basis points: an issuer's list covering less than half takes Finanzfluss' breakdown
 # Finanzfluss' industries -> GICS sector, by the first word part that matches (checked in this order); a name none
 # matches stays unassigned and is listed under "Ohne passende Kategorie".
 FINANZFLUSS_SECTORS = (
@@ -852,88 +851,6 @@ def new_risks(state: State, found: list[xray.Finding]) -> list[xray.Finding]:
 
 # ── into Wealthfolio's taxonomies ────────────────────────────────────────────
 SOURCE = "BROKERSYNC"  # the assignments' source: ours; AUTO is Yahoo's, anything else the user's
-# The issuers' sector names that differ from Wealthfolio's GICS sectors (all lower case), German ones included -
-# iShares' German download and DWS name them in German.
-ALIASES = {"communication": "communication services", "telecommunication services": "communication services",
-           "telecommunications": "communication services", "it": "information technology",
-           "informationstechnologie": "information technology", "finanzwesen": "financials",
-           "finanzen": "financials", "gesundheitswesen": "health care", "gesundheitsversorgung": "health care",
-           "gesundheit": "health care", "industrie": "industrials", "nicht-basiskonsumgüter": "consumer discretionary",
-           "zyklische konsumgüter": "consumer discretionary", "basiskonsumgüter": "consumer staples",
-           "nichtzyklische konsumgüter": "consumer staples", "kommunikation": "communication services",
-           "kommunikationsdienste": "communication services", "energie": "energy", "materialien": "materials",
-           "roh-, hilfs- & betriebsstoffe": "materials", "grundstoffe": "materials", "versorger": "utilities",
-           "versorgungsbetriebe": "utilities", "immobilien": "real estate",
-           # DWS (Xtrackers) names its sectors in German, ICB style
-           "technologie": "information technology", "industrieunternehmen": "industrials",
-           "verbrauchsgüter": "consumer discretionary", "finanzdienstleister": "financials",
-           "telekommunikation": "communication services", "versorgungsunternehmen": "utilities",
-           "material": "materials",
-           # GICS 2023 names the issuers use, where Wealthfolio's taxonomy still has the earlier ones
-           "airlines": "passenger airlines", "automobile components": "auto components",
-           "ground transportation": "road & rail", "marine transportation": "marine",
-           "personal care products": "personal products",
-           # Bloomberg's bond sectors (iShares bond funds name the sector of every holding so): a corporate
-           # issuer's sector by its business - Basic Industry is chemicals, metals & mining and paper
-           # (Materials), REITs are Real Estate in GICS; the government-related and securitized sectors
-           # further below are no GICS sector at all and stay unassigned (NO_CATEGORY)
-           "banking": "financials", "brokerage/asset managers/exchanges": "financials",
-           "finance companies": "financials", "financial other": "financials", "insurance": "financials",
-           "communications": "communication services", "consumer cyclical": "consumer discretionary",
-           "consumer non-cyclical": "consumer staples", "healthcare": "health care",
-           "technology": "information technology", "electric": "utilities", "natural gas": "utilities",
-           "utility other": "utilities", "other utility": "utilities",
-           "stranded cost utility": "utilities", "capital goods": "industrials",
-           "transportation": "industrials", "industrial other": "industrials",
-           "other industrial": "industrials", "basic industry": "materials", "reits": "real estate",
-           # Finanzfluss' industries without a GICS sector of their own (#166): each to the GICS industry it
-           # belongs to (rolled up to the sector) - waste management is Commercial Services & Supplies
-           # (Industrials), education Diversified Consumer Services (Consumer Discretionary), agriculture
-           # Agricultural Products & Services (Consumer Staples), medical diagnostics & research Life Sciences
-           # Tools & Services (Health Care)
-           "abfallwirtschaft": "environmental & facilities services", "bildung": "education services",
-           "forsterzeugnisse": "paper & forest products",
-           "kleidung & accessoires": "apparel accessories & luxury goods",
-           "konglomerate": "industrial conglomerates", "landwirtschaft": "agricultural products",
-           "med. diagnostik & forschung": "life sciences tools & services",
-           "unternehmensdienste": "commercial & professional services"}
-# Names that are no country or sector at all - cash, derivatives, "other", unknown, XE (no ISO code): never given
-# a category, and listed apart from the names Wealthfolio merely lacks a category for (#166). The Bloomberg
-# bond sectors of government-related (treasuries, agencies, sovereigns, supranationals, local authorities) and
-# securitized (mortgage/covered collateralized, CMBS, whole business) bonds are no GICS sector either: their
-# issuer is a state or a pool of assets, not an industry - a bond fund's bulk stays unassigned on purpose.
-NO_CATEGORY = frozenset({"barmittel & derivate", "barmittel und/oder derivate", "cash und/oder derivate",
-                         "cash and/or derivatives", "cash", "derivate", "derivatives", "other", "others", "sonstige",
-                         "andere", "unbekannt", "unknown", "xe", "-", "treasuries", "treasury",
-                         "agency fixed rate", "agency cmbs", "non-agency cmbs", "cmbs",
-                         "owned no guarantee", "government owned no guarantee", "government guaranteed",
-                         "government guarantee", "government sponsored", "local government",
-                         "local government guarantee", "local government no guarantee", "local authorities",
-                         "sovereign", "sovereigns", "supranational", "mortgage collateralized",
-                         "public sector collateralized", "hybrid collateralized", "covered other",
-                         "whole business"})
-# A country as ISO 3166-1 alpha-2, as Wealthfolio keys its regions (``country_US``): the issuers' spellings that
-# aren't Wealthfolio's English name - German ones (iShares' German download, DWS, VanEck) and English variants.
-# A two-letter code (Vanguard) is taken as it is. Names Wealthfolio has, in English, need no entry.
-COUNTRIES = {
-    "usa": "us", "united states of america": "us", "vereinigte staaten": "us", "vereinigte staaten von amerika": "us",
-    "uk": "gb", "great britain": "gb", "vereinigtes königreich": "gb", "großbritannien": "gb",
-    "korea": "kr", "korea (south)": "kr", "korea, republic of": "kr", "south korea": "kr", "republic of korea": "kr",
-    "südkorea": "kr", "korea (süd)": "kr", "republik korea": "kr", "netherlands (the)": "nl", "niederlande": "nl",
-    "russian federation": "ru", "russland": "ru", "russische föderation": "ru", "taiwan, province of china": "tw",
-    "taiwan (republik china)": "tw", "hong kong sar": "hk", "hongkong": "hk", "czech republic": "cz",
-    "tschechien": "cz", "tschechische republik": "cz", "türkiye": "tr", "turkey": "tr", "türkei": "tr",
-    "kanada": "ca", "frankreich": "fr", "deutschland": "de", "schweiz": "ch", "indien": "in", "brasilien": "br",
-    "australien": "au", "spanien": "es", "italien": "it", "schweden": "se", "dänemark": "dk", "norwegen": "no",
-    "finnland": "fi", "irland": "ie", "belgien": "be", "österreich": "at", "singapur": "sg", "neuseeland": "nz",
-    "mexiko": "mx", "südafrika": "za", "saudi-arabien": "sa", "vereinigte arabische emirate": "ae", "katar": "qa",
-    "indonesien": "id", "philippinen": "ph", "polen": "pl", "griechenland": "gr", "kolumbien": "co",
-    "argentinien": "ar", "ungarn": "hu", "luxemburg": "lu", "kaimaninseln": "ky", "cayman-inseln": "ky",
-    "insel man": "im", "ägypten": "eg", "zypern": "cy", "estland": "ee", "lettland": "lv", "litauen": "lt",
-    "slowenien": "si", "slowakei": "sk", "rumänien": "ro", "kroatien": "hr", "marokko": "ma", "kenia": "ke",
-    "kasachstan": "kz", "britische jungferninseln": "vg", "jordanien": "jo", "bangladesch": "bd", "island": "is",
-    "china (volksrepublik)": "cn", "volksrepublik china": "cn", "macao": "mo", "makau": "mo",
-    "großbritannien (uk)": "gb", "süd korea": "kr", "süd-korea": "kr", "taiwan region": "tw", "hong kong": "hk"}
 # Taxonomy, the line's attribute, and which of its categories count (countries; every GICS level - an industry
 # group or industry, as SPDR and Vanguard name them, counts for its sector).
 TAXONOMIES = (("regions", "country", lambda c: str(c.get("id", "")).startswith("country_")),
@@ -945,20 +862,7 @@ class Written:
     written: int = 0  # taxonomies of assets replaced
     manual: int = 0  # left alone: the user assigned them
     unmatched: list[str] = field(default_factory=list)  # names Wealthfolio has no category for
-    deliberate: list[str] = field(default_factory=list)  # names that are no country or sector (NO_CATEGORY)
-
-
-def _bp(lines: list[list[str]], attr: int, categories: dict[str, str], unmatched: set[str]) -> list[tuple[str, int]]:
-    """Weight per category in basis points, rounded down; a name without a category stays out (unassigned)."""
-    aliases = {_norm(k): v for k, v in (COUNTRIES if attr == 3 else ALIASES).items()}
-
-    def resolve(original: str) -> str | None:
-        return exposure._mapped_name(original, categories, aliases, NO_CATEGORY, unmatched)
-
-    # Negative cash or derivative lines can push the rest above 100 %; Wealthfolio refuses more than 10000 bp.
-    out = exposure._interpret(((line[attr], Decimal(line[2])) for line in lines if line[attr].strip()), resolve)
-    scale = 1 / exposure._scale(out)
-    return sorted((c, int(w * scale * 10000)) for c, w in out.items() if int(w * scale * 10000) >= 1)
+    deliberate: list[str] = field(default_factory=list)  # names that are no country or sector
 
 
 def _names(found: list[dict], counts) -> dict[str, str]:
@@ -977,93 +881,46 @@ def _names(found: list[dict], counts) -> dict[str, str]:
 
 def _norm(name: str) -> str:
     """A category name as compared: lower case, without commas (SPDR: "Oil Gas & Consumable Fuels")."""
-    return exposure._category_name(name)
+    return exposure.category_name(name)
 
 
 def write_taxonomies(state: State, wf, depot: Depot) -> Written:
     """Countries and sectors of every fund with a holdings list into Wealthfolio, so its own allocation views
     see through the funds. Only Yahoo's (``AUTO``) and our own assignments are replaced; unchanged ones are
     not written again."""
-    result, unmatched = Written(), set[str]()
-    categories = {tax: _names(wf.taxonomy_categories(tax), counts) for tax, _, counts in TAXONOMIES}
-    categories["regions"].update({c[len("country_"):].lower(): c for c in list(categories["regions"].values())})
+    result, unmatched, deliberate = Written(), set[str](), set[str]()
+    categories = {attr: _names(wf.taxonomy_categories(tax), counts) for tax, attr, counts in TAXONOMIES}
     funds = state.funds()
-    # A line without a country takes the one another issuer names for the same company (iShares names none).
-    known = exposure._known_countries(funds, xray.plain)
+    by_asset = {p["id"]: status(state, p["id"]) for p in depot.positions}
+    prepared = exposure.prepare(funds, by_asset)  # country inference and breakdowns, once for the pass
     for p in depot.positions:
-        fund, st = funds.get(p["id"]), status(state, p["id"])
-        fallback = [["", "", w, code, "", ""] for code, w in st.get("ff_regions") or []] + [
-            ["", "", w, "", sector, ""] for sector, w in st.get("ff_sectors") or []]
-        if not fund and not fallback:
+        fund = prepared.fund(p["id"])
+        if p["id"] not in funds and not (fund and (fund.fallback_country or fund.fallback_sector)):
             continue
         try:
-            used = _write_asset(wf, p["id"], _lines(fund["constituents"], st, known) if fund else [], categories,
-                                unmatched, result, fallback)
-            if used != st.get("from_finanzfluss", []):
+            interpreted = exposure.taxonomy(prepared, p["id"], categories=categories)
+            unmatched.update(interpreted.unmatched)
+            deliberate.update(interpreted.deliberate)
+            used = _write_asset(wf, p["id"], interpreted, result)
+            if used != by_asset[p["id"]].get("from_finanzfluss", []):
                 set_status(state, p["id"], from_finanzfluss=used)  # shown at the fund's card
         except WealthfolioError:  # one fund Wealthfolio refuses never keeps the others out
             log.exception("look-through: countries and sectors of %s not written", p["id"])
-    result.deliberate = sorted(n for n in unmatched if _norm(n) in NO_CATEGORY)[:20]
-    result.unmatched = sorted(n for n in unmatched if _norm(n) not in NO_CATEGORY)[:20]
+    result.deliberate = sorted(deliberate)[:20]
+    result.unmatched = sorted(unmatched)[:20]
     state.set_meta(meta_keys.TAXONOMIES_LAST(), json.dumps({"written": result.written, "manual": result.manual,
                                                             "unmatched": result.unmatched,
                                                             "deliberate": result.deliberate, "at": now()}))
     return result
 
 
-def _display_allocation(positions: list[dict], funds: dict, status: dict,
-                        attr: str) -> tuple[list[tuple[str, Decimal]], Decimal]:
-    """Weight display names as supplied, leaving absent categories unassigned."""
-    groups: dict[str, Decimal] = {}
-    total = sum((p["value"] for p in positions), Decimal(0))
-    unknown = total
-    known = exposure._known_countries(funds, xray.plain)
-    column = 3 if attr == "country" else 4
-    for p in positions:
-        st = status[p["id"]]
-        fund = funds.get(p["id"])
-        lines = _lines(fund["constituents"], st, known) if fund else []
-        primary = _display_lines(lines, column)
-        fallback = {name: Decimal(weight) for name, weight in st.get("ff_regions" if column == 3 else "ff_sectors", [])}
-        fallback = exposure._interpret(fallback.items(), _display_name, positive=True, strip=False)
-        # Preserve the display's historical comparison of fractional weights with the basis-point threshold.
-        selected, _ = exposure._select(primary, fallback, Decimal(FALLBACK_BELOW))
-        scale = exposure._scale(selected)
-        for name, weight in selected.items():
-            value = p["value"] * weight / scale
-            groups[name] = groups.get(name, Decimal(0)) + value
-            unknown -= value
-    return (sorted(((name, value / total) for name, value in groups.items()), key=lambda item: -item[1]),
-            unknown / total if total else Decimal(0))
-
-
-def _display_lines(lines: list[list[str]], column: int) -> dict[str, Decimal]:
-    return exposure._interpret(((line[column], Decimal(line[2])) for line in lines if line[column].strip()),
-                               _display_name, positive=True)
-
-
-def _display_name(name: str) -> str | None:
-    return exposure._display_name(name, NO_CATEGORY)
-
-
-def _lines(constituents: list[list[str]], st: dict, known: dict[str, str]) -> list[list[str]]:
-    """A fund's lines for its taxonomies: the issuer's own breakdown of its countries first (iShares), else each
-    line's country, else the one another fund's issuer names for that company."""
-    return exposure._fund_lines(constituents, st, known, xray.plain)
-
-
-def _write_asset(wf, asset_id: str, constituents: list[list[str]], categories: dict[str, dict[str, str]],
-                 unmatched: set[str], result: Written, fallback: list[list[str]] | None = None) -> list[str]:
-    """Write the asset's taxonomies; returns those that took Finanzfluss' breakdown."""
+def _write_asset(wf, asset_id: str, interpreted: exposure.TaxonomyResult, result: Written) -> list[str]:
+    """Write the asset's interpreted taxonomies; returns those that took Finanzfluss' breakdown."""
     existing, used = wf.asset_assignments(asset_id), list[str]()
     for tax, attr, _ in TAXONOMIES:
-        column = 3 if attr == "country" else 4
-        new = _bp(constituents, column, categories[tax], unmatched)
-        alt = _bp(fallback or [], column, categories[tax], unmatched)  # Finanzfluss' breakdown of the whole fund
-        _, selected = exposure._select({c: Decimal(w) for c, w in new}, {c: Decimal(w) for c, w in alt},
-                                       Decimal(FALLBACK_BELOW))
-        if selected:
-            new, used = alt, [*used, tax]  # the issuer's list names too little: the last resort
+        new = list(interpreted.assignments[attr])
+        if attr in interpreted.fallback:
+            used.append(tax)  # the issuer's list names too little: the last resort
         current = [a for a in existing if a.get("taxonomyId") == tax]
         if any(str(a.get("source", "")).upper() not in ("AUTO", SOURCE) for a in current):
             result.manual += 1

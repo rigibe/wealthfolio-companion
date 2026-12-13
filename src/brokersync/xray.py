@@ -115,17 +115,9 @@ def effective_count(rows: list[Exposure]) -> Decimal:
 
 
 ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
-# Legal forms and share classes: "APPLE INC" and "Apple Inc." are one company, "ALPHABET INC CLASS A" too.
-_FORMS = re.compile(r"\b(INC|INCORPORATED|CORP|CORPORATION|CO|COMPANY|LTD|LIMITED|PLC|AG|SA|SE|NV|AB|ASA|OYJ|"
-                    r"SPA|HOLDINGS?|GROUP|CLASS [A-Z]|CL [A-Z]|REG|REGISTERED|ADR|ORD|SHS)\b")
-
-
-# A par value after the name, as Invesco writes it: "APPLE INC USD0.00001", "SAP NPV".
-_PAR = re.compile(r"\s(?:[A-Z]{3}\d+(?:[.,]\d+)?|NPV)\b")
-
-
-def plain(name: str) -> str:
-    return " ".join(_FORMS.sub(" ", re.sub(r"[^A-Z0-9 ]", " ", _PAR.sub(" ", name.upper()))).split())
+# A company name reduced for matching across issuers (legal forms, classes, par values removed) - the
+# exposure module owns it, as its country inference matches names the same way.
+plain = exposure.plain
 
 
 def unify(holdings: list[Holding]) -> list[Holding]:
@@ -160,11 +152,6 @@ class Finding:
     limit: Decimal
 
 
-def _by(rows: list[Exposure], attr: str) -> dict[str, Decimal]:
-    # Issuer names stay distinct; a company's first exposure supplies its details.
-    return exposure._interpret(((getattr(r, attr), r.share) for r in rows if r.key != UNASSIGNED), lambda name: name)
-
-
 def findings(holdings: list[Holding], limits: dict[str, Decimal], base: str,
              cash: dict[str, Decimal] | None = None, cost: Decimal | None = None) -> list[Finding]:
     """Cluster risks over the limits, largest first within each kind. ``cash``: cash per account name;
@@ -172,8 +159,9 @@ def findings(holdings: list[Holding], limits: dict[str, Decimal], base: str,
     rows = exposures(holdings)
     out = [Finding(f"stock:{r.key}", "stock", r.name, r.share, limits["stock"])
            for r in rows if r.key != UNASSIGNED and r.share > limits["stock"]]
+    grouped = exposure.findings_groups(rows)
     for kind in ("country", "sector"):
-        groups = sorted(_by(rows, kind).items(), key=lambda g: -g[1])
+        groups = sorted(grouped[kind].items(), key=lambda g: -g[1])
         out += [Finding(f"{kind}:{name}", kind, name, share, limits[kind]) for name, share in groups
                 if share > limits[kind]]
     # shortcut: a constituent's own currency; a currency-hedged tranche still counts as foreign.
