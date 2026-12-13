@@ -29,22 +29,68 @@
 <div class="page-head"><h1>{{ _("X-Ray") }}</h1></div>
 <div class="card">
   <p>{{ _("Welche Aktien in deinen ETFs stecken und wie sie sich mit deinen Einzelwerten addieren. Die Positionslisten holt der Dienst jeden Morgen selbst bei den Anbietern (iShares, Xtrackers, SPDR, Amundi, Invesco, Vanguard).") }}</p>
-  {% if positions %}<p>{{ _("{funds} ETFs durchleuchtet · {open} ohne Positionsliste · {singles} Einzelwerte", funds=fund_list | length, open=pending | length, singles=singles) }}</p>
-  <p>{% if etf_coverage.state == "ok" %}{{ _("ETF-Wertabdeckung: {share} des ETF-Werts ist durch Positionslisten vertreten.", share=pct(etf_coverage.share)) }}{% elif etf_coverage.state == "not_applicable" %}{{ _("ETF-Wertabdeckung: nicht anwendbar (keine ETFs).") }}{% else %}{{ _("ETF-Wertabdeckung: nicht verfügbar.") }}{% endif %}{% if etf_coverage.excluded == 1 %} {{ _("Eine synthetische Liste ({value} EUR) ist nicht gezählt.", value=etf_coverage.excluded_value | money) }}{% elif etf_coverage.excluded > 1 %} {{ _("{n} synthetische Listen ({value} EUR) sind nicht gezählt.", n=etf_coverage.excluded, value=etf_coverage.excluded_value | money) }}{% endif %}</p>{% endif %}
   {% if pending %}<p class="muted">{{ _("Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.", names=pending | map(attribute="name") | join(", ")) }}</p>{% endif %}
   {% if last.at %}<p class="muted">{{ _("Letzter Abruf {when}: {fetched} Positionslisten geholt, {failed} fehlgeschlagen.", when=last.at | local, fetched=last.fetched or 0, failed=last.failed or 0) }}</p>{% endif %}
-  {% if last.error %}<p class="error" role="alert">{{ _("Der Abruf ist abgebrochen: {error}", error=last.error | redact) }}</p>{% endif %}
+  {% if last.error %}<p class="error" role="alert">{{ _("Betrieb: Der Abruf ist abgebrochen: {error}", error=last.error | redact) }}</p>{% endif %}
   <form method="post" action="/lookthrough/fetch" class="actions">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if progress %}<p class="grow" aria-live="polite"><progress max="{{ progress.m }}" value="{{ progress.n }}" aria-label="{{ _('Positionslisten abrufen') }}"></progress> {{ _("{n} von {m}: {name}", n=progress.n, m=progress.m, name=progress.name) }}</p>{% else %}
     <p class="muted grow" aria-live="polite">{% if reading %}{{ _("Die Positionen werden gerade aus Wealthfolio gelesen …") }}{% elif read_at %}{{ _("Positionen gelesen {when}.", when=read_at | local) }}{% endif %}</p>{% endif %}
     <button {% if reading %}disabled{% endif %}>{{ _("Jetzt abrufen") }}</button>
   </form>
-  {% if wf_error %}<p class="error" role="alert">{{ wf_error | redact }}</p>{% endif %}
+  {# Operational errors (Betrieb) stay apart from the financial findings: they are about reading and
+     fetching, never about a deliberate investment choice (#30). #}
+  {% if wf_error %}<p class="error" role="alert">{{ _("Betrieb: {error}", error=wf_error | redact) }}</p>{% endif %}
+</div>
+
+<div class="card" id="summary">
+  <h2>{{ _("Zusammenfassung") }}</h2>
+  {% if positions %}<p>{{ _("{funds} ETFs durchleuchtet · {open} ohne Positionsliste · {singles} Einzelwerte", funds=fund_list | length, open=pending | length, singles=singles) }}</p>{% endif %}
+  <p>{% if etf_coverage.state == "ok" %}{{ _("ETF-Wertabdeckung: {share} des ETF-Werts ist durch Positionslisten vertreten.", share=pct(etf_coverage.share)) }}{% elif etf_coverage.state == "not_applicable" %}{{ _("ETF-Wertabdeckung: nicht anwendbar (keine ETFs).") }}{% else %}{{ _("ETF-Wertabdeckung: nicht verfügbar.") }}{% endif %}{% if etf_coverage.excluded == 1 %} {{ _("Eine synthetische Liste ({value} EUR) ist nicht gezählt.", value=etf_coverage.excluded_value | money) }}{% elif etf_coverage.excluded > 1 %} {{ _("{n} synthetische Listen ({value} EUR) sind nicht gezählt.", n=etf_coverage.excluded, value=etf_coverage.excluded_value | money) }}{% endif %}</p>
+  {% if principal %}<p><strong>{{ _("Wichtigste Expositionen") }}:</strong></p>
+  <ul>{% for r in principal %}<li>{{ r.name }}{% if r.country %} <span class="muted">{{ r.country }}</span>{% endif %}: {{ pct(r.share) }} <span class="muted">({{ r.value | money }} EUR)</span></li>{% endfor %}</ul>
+  {% elif positions %}<p>{{ _("Noch keine Aktienexposition ist berechenbar.") }}</p>{% endif %}
+  {# Financial findings: accepted ones are not active and do not reappear here (#30). #}
+  <p><strong>{% if risks | length == 1 %}{{ _("Finanzielle Befunde: 1 aktives Klumpenrisiko.") }}{% else %}{{ _("Finanzielle Befunde: {n} aktive Klumpenrisiken.", n=risks | length) }}{% endif %}</strong>
+  {% if accepted | length == 1 %}{{ _("Ein Befund ist als gewollt akzeptiert und nicht aktiv.") }}{% elif accepted | length > 1 %}{{ _("{n} Befunde sind als gewollt akzeptiert und nicht aktiv.", n=accepted | length) }}{% endif %}
+  {% if risks or accepted %} <a href="#risks">{{ _("Klumpenrisiken ansehen") }}</a>{% endif %}</p>
+  {% if incomplete %}
+  <div role="alert">
+    <p><strong>{{ _("Unvollständige Analyse.") }}</strong> {{ _("Fehlende Befunde beweisen nicht, dass kein Risiko besteht.") }}</p>
+    <ul>
+      {% if pending | length == 1 %}<li>{{ _("Ein ETF hat noch keine Positionsliste.") }}</li>{% elif pending | length > 1 %}<li>{{ _("{n} ETFs haben noch keine Positionsliste.", n=pending | length) }}</li>{% endif %}
+      {% if wf_error %}<li>{{ _("Betrieb: Die Positionen konnten nicht aus Wealthfolio gelesen werden.") }}</li>{% endif %}
+      {% if reading %}<li>{{ _("Die Positionen werden gerade gelesen.") }}</li>{% endif %}
+      {% if last.error %}<li>{{ _("Betrieb: Der letzte Abruf ist abgebrochen.") }}</li>{% endif %}
+      {% if last.failed %}<li>{{ _("Der letzte Abruf ist für manche ETFs fehlgeschlagen; eine ältere Liste kann weiter verwendet werden.") }}</li>{% endif %}
+      {% if partial_lists %}<li>{{ _("Mindestens eine Positionsliste deckt nur einen Teil des Fonds ab; der Rest bleibt nicht zugeordnet.") }}</li>{% endif %}
+    </ul>
+  </div>
+  {% elif positions %}<p class="muted">{{ _("Datenqualität: keine bekannten Lücken in den gespeicherten Listen.") }}</p>{% endif %}
+  <p class="muted"><a href="#data-quality">{{ _("Datenqualität und Positionslisten ansehen") }}</a>{% if matrix %} · <a href="#matrix">{{ _("Gesamtmatrix") }}</a>{% endif %}{% if etfs %} · <a href="#etfs">{{ _("ETF-Details und Kosten") }}</a>{% endif %}</p>
+</div>
+
+<div class="card" id="data-quality">
+  <h2>{{ _("Datenqualität und Positionslisten") }}</h2>
+  <p class="muted">{{ _("Pro ETF: woher seine Liste kommt, wann sie gespeichert wurde und was zuletzt geschah. Listen- und Fehlschlagdatum stehen nur da, wenn sie getrennt gespeichert sind; eine ältere Liste bleibt nach einem fehlgeschlagenen Abruf erhalten.") }}</p>
+  {% if etfs %}
+  <div class="table"><table>
+    <caption class="sr-only">{{ _("Datenqualität der ETFs") }}</caption>
+    <thead><tr><th scope="col">{{ _("ETF") }}</th><th scope="col">{{ _("Quelle") }}</th><th scope="col">{{ _("Liste gespeichert") }}</th><th scope="col">{{ _("Letzter Ausgang") }}</th><th scope="col">{{ _("Aktion") }}</th></tr></thead>
+    <tbody>
+    {% for p in etfs %}{% set fact = facts[p.id] %}{% set by = issuers[p.id] %}
+    <tr><td data-label="{{ _('ETF') }}"><strong>{{ p.name }}</strong> <span class="muted">{{ p.isin or _("ohne ISIN") }}</span></td>
+      <td data-label="{{ _('Quelle') }}">{{ fact.source or by or "–" }}</td>
+      <td data-label="{{ _('Liste gespeichert') }}">{% if fact.has_list %}{{ fact.fetched_at | local }}{% else %}{{ _("keine Liste") }}{% endif %}</td>
+      <td data-label="{{ _('Letzter Ausgang') }}">{% if fact.status == "error" and fact.error_at %}{{ _("Fehlgeschlagen am {when}: {error}", when=fact.error_at | local, error=fact.last_error | redact) }}{% elif fact.status == "error" %}{{ _("Fehlgeschlagen, ohne getrenntes Datum: {error}", error=fact.last_error | redact) }}{% elif fact.missing_reason %}{{ fact.missing_reason | redact }}{% elif fact.has_list %}{{ _("Liste gespeichert") }}{% else %}–{% endif %}</td>
+      <td data-label="{{ _('Aktion') }}"><form method="post" action="/lookthrough/fetch" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}"><button class="secondary" {% if reading %}disabled{% endif %} aria-label="{{ _('Positionsliste von {name} jetzt abrufen', name=p.name) }}">{{ _("Jetzt abrufen") }}</button></form> <a href="/lookthrough?fund={{ p.id | urlencode }}#fund-{{ loop.index }}">{{ _("Upload und Details") }}</a></td></tr>
+    {% endfor %}
+    </tbody></table></div>
+  {% elif positions %}<p>{{ _("Keine ETFs: Für Einzelwerte braucht die Analyse keine Positionslisten.") }}</p>{% endif %}
 </div>
 
 {% if matrix %}
-<div class="card"><details class="panel"{% if matrix_open %} open{% endif %}><summary><h2>{{ _("Gesamt: Aktien über alle Positionen") }}</h2></summary>
+<div class="card" id="matrix"><details class="panel"{% if matrix_open %} open{% endif %}><summary><h2>{{ _("Gesamt: Aktien über alle Positionen") }}</h2></summary>
   <p>{{ _("Zeigen:") }} {% for n in tops %}{% set label = _("Alle {n}", n=matrix | length) if n == "all" else _("Top {n}", n=n) %}{% if n == top_choice %}<strong aria-current="page">{{ label }}</strong>{% else %}<a href="/lookthrough?top={{ n }}">{{ label }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
   <p>{{ _("{n} Aktien, effektive Titelzahl {effective}.", n=count, effective=effective | round | int) }}</p>
   <div class="table compact stocks"><table>
@@ -91,7 +137,7 @@
 <div class="card">{{ cost_summary() }}</div>
 {% endif %}
 {% if etfs %}
-<div class="card"><details class="panel"{% if full %} open{% endif %}><summary><h2>{{ _("ETFs ({n})", n=etfs | length) }}</h2></summary>
+<div class="card" id="etfs"><details class="panel"{% if full %} open{% endif %}><summary><h2>{{ _("ETFs ({n})", n=etfs | length) }}</h2></summary>
 {{ cost_summary() }}
 {% for p in etfs %}{% set fact = facts[p.id] %}{% set lines = largest.get(p.id, []) %}{% set by = issuers[p.id] %}
 <section class="fund" id="fund-{{ loop.index }}"><details class="panel"{% if full == p.id %} open{% endif %}><summary><h3>{{ p.name }}</h3>
@@ -100,7 +146,8 @@
   {% set kc = cost_by.get(p.id) %}{% if kc %}<p class="muted">{{ _("Kosten bisher {so_far} EUR (Ordergebühren {fees}, Spread {spread}, laufend {running}, Depotgebühr {custody})", so_far=kc.so_far | money, fees=kc.fees | money, spread=kc.spread | money, running=(kc.running | money if kc.running is not none else "–"), custody=kc.custody | money) }} · {% if kc.yearly is not none %}{{ _("{yearly} EUR im Jahr", yearly=kc.yearly | money) }}{% else %}{{ _("Kosten im Jahr unbekannt") }}{% endif %}{% if kc.rate is not none %} · {{ _("Kostenquote {rate}", rate=pct(kc.rate)) }}{% endif %}</p>{% endif %}
   {% if fact.has_list and fact.note == "swap" %}<p class="muted">{{ _("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung er liefert.") }}</p>{% endif %}
   {% if fact.has_list and fact.note == "fund_holdings" %}<p class="muted">{{ _("Diese Liste enthält die Positionen des Fonds. Bei synthetischen ETFs kann sie den Wertpapierkorb statt des abgebildeten Index zeigen.") }}</p>{% endif %}
-  {% if fact.status == "error" %}<p class="error" role="alert">{{ _("Abruf fehlgeschlagen {when}: {error}", when=fact.checked_at | local, error=fact.last_error | redact) }}</p>{% endif %}
+  {% if fact.status == "error" and fact.error_at %}<p class="error" role="alert">{{ _("Abruf fehlgeschlagen {when}: {error}", when=fact.error_at | local, error=fact.last_error | redact) }}</p>{% elif fact.status == "error" %}<p class="error" role="alert">{{ _("Abruf fehlgeschlagen: {error} Ein getrenntes Fehlschlagdatum ist nicht gespeichert.", error=fact.last_error | redact) }}</p>{% endif %}
+  {% if fact.missing_reason and fact.status != "error" %}<p class="muted">{{ fact.missing_reason | redact }}</p>{% endif %}
   <form method="post" action="/lookthrough/fetch" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}"><button class="secondary" {% if reading %}disabled{% endif %} aria-label="{{ _('Positionsliste von {name} jetzt abrufen', name=p.name) }}">{{ _("Jetzt abrufen") }}</button></form>
   {% if fact.has_list %}
   <div class="table compact holdings"><table>
@@ -130,8 +177,9 @@
 {% if not positions and not reading %}<div class="card"><p class="muted">{{ _("Keine Positionen in Wealthfolio.") }}</p></div>{% endif %}
 
 {% if positions %}
-<div class="card">
+<div class="card" id="risks">
   <details><summary>{{ _("Klumpenrisiken ({n})", n=risks | length) }}</summary>
+  <p class="muted">{{ _("Finanzielle Befunde über deinen Grenzen. Als gewollt akzeptierte Befunde stehen ausgeklappt unten und sind nicht aktiv.") }}</p>
   {% if risks %}
   <div class="table"><table>
     <caption class="sr-only">{{ _("Klumpenrisiken") }}</caption>

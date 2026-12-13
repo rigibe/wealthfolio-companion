@@ -237,6 +237,37 @@ def test_recording_an_upload_replaces_the_list_and_keeps_the_old_keys(tmp_path, 
     assert fact.list_origin is ListOrigin.UPLOAD and fact.issuer == "UBS"
 
 
+def test_an_error_carries_its_own_moment_that_later_writes_do_not_move(tmp_path, seed_fund):
+    # The list date (funds.at) and the failure are separate facts: a failed refresh keeps the old
+    # list, error_at stamps the failure itself, and a later manual TER (which bumps the status' at)
+    # must not move it - checked_at is only when the status was last recorded.
+    state = State(tmp_path)
+    seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares")
+    snap = FundSnapshot(state, _depot())
+    snap.record_error("world", "iShares: HTTP 503")
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.has_list and fact.fetched_at and fact.source == "iShares"  # the old list is retained
+    assert fact.status == "error" and fact.last_error == "iShares: HTTP 503"
+    assert fact.error_at and fact.error_at == _raw(state, "world")["error_at"]
+    snap.set_manual_ter("world", D("0.001"))
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at == _raw(state, "world")["error_at"] and fact.checked_at >= fact.error_at
+    snap.record_fetch("world", _fetched())
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at is None and _raw(state, "world")["error_at"] == ""  # a success clears it
+    snap.record_error("world", "kaputt")
+    snap.record_upload("world", (Constituent("~A", "A Corp", D("0.5"), "US", "IT", "EUR"),))
+    assert FundSnapshot(state, _depot()).facts("world").error_at is None
+
+
+def test_a_legacy_error_without_error_at_reads_as_no_separate_moment(tmp_path):
+    state = State(tmp_path)
+    state.set_meta(meta_keys.FUND("world"), json.dumps(
+        {"status": "error", "error": "iShares: HTTP 403", "at": "2026-01-01T00:00:00+00:00"}))
+    fact = FundSnapshot(state, _depot()).facts("world")
+    assert fact.error_at is None and fact.checked_at == "2026-01-01T00:00:00+00:00"  # no moment is invented
+
+
 def test_recording_finanzfluss_never_over_an_issuers_ter_and_only_non_empty(tmp_path, seed_fund):
     state = State(tmp_path)
     seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares", ter="0.002", ter_source="iShares")

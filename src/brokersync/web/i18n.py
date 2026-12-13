@@ -1369,6 +1369,60 @@ EN: dict[str, str] = {
      "abgebildeten Index zeigen."): ("This list contains the fund's holdings. For synthetic ETFs it may show the "
                                       "substitute basket rather than the tracked index."),
     "Kein iShares-ETF in Wealthfolio gefunden.": "No iShares ETF found in Wealthfolio.",
+    # ── X-Ray summary and data quality (#30): operational errors are labelled "Betrieb:" apart from
+    # the financial findings; dates only where a separate fact is stored (error_at) ──
+    "Betrieb: Der Abruf ist abgebrochen: {error}": "Operations: the fetch stopped: {error}",
+    "Betrieb: {error}": "Operations: {error}",
+    "Zusammenfassung": "Summary",
+    "Wichtigste Expositionen": "Principal exposures",
+    "Noch keine Aktienexposition ist berechenbar.": "No stock exposure can be calculated yet.",
+    "Finanzielle Befunde: 1 aktives Klumpenrisiko.": "Financial findings: 1 active cluster risk.",
+    "Finanzielle Befunde: {n} aktive Klumpenrisiken.": "Financial findings: {n} active cluster risks.",
+    "Ein Befund ist als gewollt akzeptiert und nicht aktiv.":
+        "One finding is accepted as intended and not active.",
+    "{n} Befunde sind als gewollt akzeptiert und nicht aktiv.":
+        "{n} findings are accepted as intended and not active.",
+    "Klumpenrisiken ansehen": "View cluster risks",
+    "Unvollständige Analyse.": "Incomplete analysis.",
+    "Fehlende Befunde beweisen nicht, dass kein Risiko besteht.":
+        "Missing findings do not prove that there is no risk.",
+    "Ein ETF hat noch keine Positionsliste.": "One ETF has no holdings list yet.",
+    "{n} ETFs haben noch keine Positionsliste.": "{n} ETFs have no holdings list yet.",
+    "Betrieb: Die Positionen konnten nicht aus Wealthfolio gelesen werden.":
+        "Operations: the positions could not be read from Wealthfolio.",
+    "Die Positionen werden gerade gelesen.": "The positions are being read right now.",
+    "Betrieb: Der letzte Abruf ist abgebrochen.": "Operations: the last fetch stopped.",
+    "Der letzte Abruf ist für manche ETFs fehlgeschlagen; eine ältere Liste kann weiter verwendet werden.":
+        "The last fetch failed for some ETFs; an older list may still be used.",
+    "Mindestens eine Positionsliste deckt nur einen Teil des Fonds ab; der Rest bleibt nicht zugeordnet.":
+        "At least one holdings list covers only part of the fund; the rest stays unassigned.",
+    "Datenqualität: keine bekannten Lücken in den gespeicherten Listen.":
+        "Data quality: no known gaps in the stored lists.",
+    "Datenqualität und Positionslisten ansehen": "View data quality and holdings lists",
+    "Gesamtmatrix": "Overall matrix",
+    "ETF-Details und Kosten": "ETF details and costs",
+    "Datenqualität und Positionslisten": "Data quality and holdings lists",
+    "Pro ETF: woher seine Liste kommt, wann sie gespeichert wurde und was zuletzt geschah. Listen- und "
+    "Fehlschlagdatum stehen nur da, wenn sie getrennt gespeichert sind; eine ältere Liste bleibt nach "
+    "einem fehlgeschlagenen Abruf erhalten.":
+        "For each ETF: where its list comes from, when it was stored and what happened last. A list date and "
+        "a failure date are shown only when they are stored separately; an older list is kept after a failed "
+        "fetch.",
+    "Datenqualität der ETFs": "Data quality of the ETFs",
+    "Quelle": "Source",
+    "Liste gespeichert": "List stored",
+    "Letzter Ausgang": "Latest outcome",
+    "keine Liste": "no list",
+    "Fehlgeschlagen am {when}: {error}": "Failed on {when}: {error}",
+    "Fehlgeschlagen, ohne getrenntes Datum: {error}": "Failed, without a separate date: {error}",
+    "Upload und Details": "Upload and details",
+    "Keine ETFs: Für Einzelwerte braucht die Analyse keine Positionslisten.":
+        "No ETFs: single holdings need no holdings lists for the analysis.",
+    "Abruf fehlgeschlagen: {error} Ein getrenntes Fehlschlagdatum ist nicht gespeichert.":
+        "Fetch failed: {error} A separate failure date is not stored.",
+    "Finanzielle Befunde über deinen Grenzen. Als gewollt akzeptierte Befunde stehen ausgeklappt unten und "
+    "sind nicht aktiv.":
+        "Financial findings above your limits. Findings accepted as intended are folded below and are not active.",
     "Die Positionen werden beim Öffnen der Seite aus Wealthfolio gelesen, höchstens alle 10 Minuten.":
         "The positions are read from Wealthfolio when the page opens, at most every 10 minutes.",
     "Automatisches Update": "Automatic update",
