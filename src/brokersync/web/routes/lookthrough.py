@@ -138,14 +138,26 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     waiting = {p["isin"] or p["id"] for p in pending}
     stocks = [r for r in rows if r.key != xray.UNASSIGNED and r.key not in waiting]
     top = top if top in TOPS else TOPS[0]
+    # The summary's completeness (#30): the analysis is partial while the depot is still being read or
+    # could not be read, a fund has no list, the last pass failed/aborted, or a stored list states less
+    # than the whole fund (its rest stays unassigned). Findings then never prove the absence of risk.
+    reading = ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen"))
+    last = lookthrough.last_pass(state)
+    partial = sum(1 for p in etfs if facts[p["id"]].has_list
+                  and sum((c.weight for c in facts[p["id"]].constituents), Decimal(0)) < 1)
+    risks = [f for f in found if f.key not in accepted]
+    accepted_risks = [f for f in found if f.key in accepted]
+    incomplete = bool(pending or ctx.depot_error or reading or last.get("error") or last.get("failed") or partial)
     return ctx.render(
         request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions,
         facts=facts, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
         issuers={p["id"]: facts[p["id"]].issuer for p in etfs},
-        last=lookthrough.last_pass(state),
+        last=last, incomplete=incomplete, partial_lists=partial, principal=stocks[:5],
         total=total, top=TOP, tops=TOPS, top_choice=top, matrix_top=len(stocks) if top == "all" else int(top),
         matrix_open="top" in request.query_params,
-        full=fund if fund in facts and facts[fund].has_list else "",
+        # ?fund= opens that fund's card - also a pending one (it has no rows to render in full, and its
+        # upload/settings are the way to fix it); a listed fund still shows all its rows then.
+        full=fund if fund in facts else "",
         matrix=_matrix(stocks, with_list, total), columns=with_list[:COLUMNS],
         allocations=[(label, exposure.display(prepared, positions, attribute=attribute))
                      for label, attribute in ((N_("Länder"), "country"), (N_("Sektoren"), "sector"))],
@@ -159,7 +171,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         etf_coverage=etf_coverage,
         overlap={(a.id, b.id): xray.overlap(a, b) for a, b in combinations(with_list, 2)},
         own={h.id: xray.own_share(h, holdings) for h in with_list},
-        risks=[f for f in found if f.key not in accepted], accepted=[f for f in found if f.key in accepted],
+        risks=risks, accepted=accepted_risks,
         kind=KIND, cfg=c, limit_fields=LIMIT_FIELDS, limits=limits, base=depot.base, cost=cost,
         cost_by={k.id: k for k in cost.positions},
         ters={p["id"]: (facts[p["id"]].ter, facts[p["id"]].ter_source) for p in depot.positions},
@@ -167,7 +179,7 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
                     for p in depot.positions},
         cost_fields=COST_FIELDS, brokers=[k for k in c.brokers if k in ctx.adapters],
         typed=lambda raw, percent: _typed(raw, percent, language(request)),
-        reading=ctx.running.is_set() and ctx.job in (N_("X-Ray"), N_("Positionslisten abrufen")),
+        reading=reading,
         progress=json.loads(state.meta(meta_keys.FUNDS_PROGRESS()) or "{}") if ctx.running.is_set() else {},
         read_at=datetime.fromtimestamp(ctx.depot_at, UTC) if ctx.depot_at else None)
 

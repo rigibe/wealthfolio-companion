@@ -160,11 +160,16 @@ def test_limits_are_checked_and_saved_and_a_risk_can_be_accepted(tmp_path):
 
 
 def test_fetching_needs_no_switch_and_old_source_form_is_removed(tmp_path):
+    from brokersync import config as config_mod
+
     client, token = _client(tmp_path)
     r = client.post("/lookthrough/source", data={"csrf": token, "asset_id": FUND, "url": "https://example.com/x"})
     assert r.status_code == 404
     r = client.post("/lookthrough/fetch", data={"csrf": token})  # no switch: fetching is always on
     assert "Positionslisten geholt" in r.text
+    # Viewing/fetching lists enables no write service (#30): the switches stay off.
+    c = config_mod.load(tmp_path)
+    assert not c.service("xray") and not c.service("taxonomies")
 
 
 def test_costs_need_a_ter_and_a_fee_model_and_show_in_the_look_through(tmp_path, seed_fund):
@@ -275,6 +280,123 @@ def test_a_synthetic_list_is_not_counted_towards_the_etf_value_coverage(tmp_path
     assert "ETF-Wertabdeckung: nicht verfügbar." in page  # only a basket list: no truthful percentage
     assert "Eine synthetische Liste (5,00 EUR) ist nicht gezählt." in page
     assert "Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds" in page  # warning intact
+
+
+def _summary(page):
+    return page.split('id="summary"')[1].split('id="data-quality"')[0]
+
+
+def _data_quality(page):
+    return page.split('id="data-quality"')[1].split('id="matrix"')[0] if 'id="matrix"' in page \
+        else page.split('id="data-quality"')[1]
+
+
+def test_the_summary_comes_first_with_principal_exposures_findings_and_coverage(tmp_path):
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})  # 70 % Other Corp, list only 90 %
+    page = client.get("/lookthrough").text
+    assert page.index('id="summary"') < page.index("Gesamt: Aktien über alle Positionen")  # summary first
+    summary = _summary(page)
+    assert "Other Corp" in summary and "70,00 %" in summary  # the principal exposure, by name and share
+    assert "Finanzielle Befunde:" in summary and 'href="#risks"' in summary  # active findings, pointed to
+    assert "ETF-Wertabdeckung: 90,00 % des ETF-Werts ist durch Positionslisten vertreten." in summary
+    assert "Unvollständige Analyse" in summary and "beweisen nicht" in summary  # the 90 % list is partial
+
+
+def test_an_accepted_finding_is_no_longer_active_in_the_summary_but_stays_restorable(tmp_path):
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/accept", data={"csrf": token, "key": f"stock:{FUND}"})
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    # The stock finding is accepted; only the "too few titles" finding is still active.
+    assert "Finanzielle Befunde: 1 aktives Klumpenrisiko." in summary
+    assert "als gewollt akzeptiert und nicht aktiv" in summary and 'href="#risks"' in summary
+    assert "So gewollt (1)" in page and 'value="undo"' in page  # accessible in the findings, restorable there
+    client.post("/lookthrough/accept", data={"csrf": token, "key": f"stock:{FUND}", "action": "undo"})
+    summary = _summary(client.get("/lookthrough").text)
+    assert "Finanzielle Befunde: 2 aktive Klumpenrisiken." in summary  # restored to active
+    assert "als gewollt akzeptiert" not in summary
+
+
+def test_a_pending_fund_marks_the_analysis_incomplete_without_blanking_it(tmp_path, seed_fund, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf",
+              status="error", error="iShares: HTTP 403", checked_at="2026-01-01T00:00:00+00:00",
+              error_at="2026-01-02T00:00:00+00:00")
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary
+    assert "beweisen nicht, dass kein Risiko besteht" in summary  # no false reassurance from missing findings
+    assert "ohne Positionsliste" in summary
+    assert "Länder und Sektoren" in page and "Gesamtkostenquote" in page  # the available analyses stay
+    quality = _data_quality(page)
+    assert "iShares: HTTP 403" in quality and "02.01.2026" in quality  # last failure, on its own fact
+    assert "keine Liste" in quality  # no list date is invented for a fund that never had one
+
+
+def test_a_depot_read_error_is_operational_and_still_shows_the_summary(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.depot_error = "Wealthfolio nicht erreichbar (Testfehler)"
+    try:
+        page = client.get("/lookthrough").text
+    finally:
+        ctx.depot_error = None
+    assert "Wealthfolio nicht erreichbar (Testfehler)" in page
+    assert "Betrieb:" in page  # an operational error, apart from the financial findings below it
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary and "Finanzielle Befunde:" in summary  # not blanked, not conflated
+
+
+def test_the_data_quality_shows_a_retained_lists_date_and_the_later_failure_independently(tmp_path, seed_fund,
+                                                                                            monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    state = State(tmp_path)
+    seed_fund(state, FUND, "Example ETF",
+              [[STOCK, "Example Inc", "0.2", "United States", "IT", "EUR"],
+               ["US5949181045", "Other Corp", "0.7", "United States", "IT", "EUR"]],
+              status="error", issuer="iShares", error="iShares: HTTP 503",
+              checked_at="2026-01-03T00:00:00+00:00", error_at="2026-01-02T00:00:00+00:00")
+    # The stored list is older than the failure (distinct facts, written directly):
+    with state.db:
+        state.db.execute("UPDATE funds SET at = ? WHERE asset_id = ?", ("2025-06-15T00:00:00+00:00", FUND))
+    quality = _data_quality(client.get("/lookthrough").text)
+    assert "iShares" in quality and "15.06.2025" in quality  # source and the retained list's store date
+    assert "iShares: HTTP 503" in quality and "02.01.2026" in quality  # and the later failure, separately
+    assert "03.01.2026" not in quality  # checked_at (a later status write) is not labelled the failure
+
+
+def test_a_never_tried_fund_shows_its_missing_reason_retry_and_upload(tmp_path, seed_fund, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    seed_fund(State(tmp_path), FUND, url="https://www.ishares.com/uk/a/en/products/123456/x-etf")
+    page = client.get("/lookthrough").text
+    quality = _data_quality(page)
+    assert f"Keine Positionsliste für {FUND} gefunden" in quality  # the specific reason, never tried yet
+    assert f'name="asset_id" value="{FUND}"' in quality and "/lookthrough/fetch" in quality  # retry per fund
+    assert f'href="/lookthrough?fund={FUND}#fund-1"' in quality  # to its card, where the upload form lives
+    assert 'name="file"' in page  # manual upload also for a supported issuer (iShares here)
+
+
+def test_without_etfs_the_summary_and_the_other_analyses_stay(tmp_path, monkeypatch):
+    from brokersync import fund_snapshot
+
+    monkeypatch.setattr(fund_snapshot, "ISHARES", {})
+    client, _ = _client(tmp_path)
+    page = client.get("/lookthrough").text
+    summary = _summary(page)
+    assert "ETF-Wertabdeckung: nicht anwendbar (keine ETFs)." in summary
+    assert "Länder und Sektoren" in page and "Gesamtkostenquote" in page  # direct holdings still analysed
+    assert "Keine ETFs" in _data_quality(page)  # the data-quality section explains itself instead of vanishing
 
 
 def test_a_fetch_going_on_shows_its_progress(tmp_path):

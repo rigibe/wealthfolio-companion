@@ -10,9 +10,13 @@ page and pass pages, taxonomy writing, the sync sequence's costs and findings, t
 read facts; nobody re-derives them from stored keys.
 
 Recording during a pass goes through the named verbs below — they are the only writers of a fund's
-status, so the stored key names have exactly one home here. They emit the stored format byte for byte
-as it was written before this module existed (same keys, same merge semantics, ``at`` stamped on every
-write): no migration, and a dict written by an older version still reads correctly.
+status, so the stored key names have exactly one home here. They keep the stored format as it was
+written before this module existed (same keys, same merge semantics, ``at`` stamped on every write),
+with one additive key since #30: ``error_at``, the moment a failure was recorded. It exists because
+``at`` also moves on later TER/Finanzfluss writes that merge over a recorded error, so ``at`` alone
+cannot honestly label the failure's instant; the list's own date stays the ``funds`` row's ``at``.
+No migration (the meta is one JSON blob, older code ignores the key), and a dict written by an older
+version still reads correctly - its ``error_at`` is ``None``, i.e. no separate failure moment stored.
 
 ``prepared`` hands the facts to the exposure module in its own input shape; ``holdings`` is the one
 join the X-Ray findings need (a fund with its list, any other position a stock of its own).
@@ -136,7 +140,8 @@ class PositionFacts:
     # for it), any other stored string untouched - see _stored_note.
     note: ListNote | str | None
     last_error: str
-    checked_at: str | None  # when the status was last recorded
+    error_at: str | None  # when the recorded failure happened; None for legacy dicts (no separate fact)
+    checked_at: str | None  # when the status was last recorded (any verb; drifts past a failure)
     fetched_at: str | None  # when the listed constituents were stored
     listed_name: str | None  # the name in the funds table
     constituents: tuple[Constituent, ...]
@@ -217,7 +222,8 @@ class FundSnapshot:
         return PositionFacts(
             asset_id=asset_id, name=name, isin=isin, issuer=issuer, is_fund=is_fund, has_list=has_list,
             status=st.get("status") or "", source=st.get("source") or "", list_origin=origin,
-            note=_stored_note(st.get("note")), last_error=st.get("error") or "", checked_at=st.get("at"),
+            note=_stored_note(st.get("note")), last_error=st.get("error") or "",
+            error_at=st.get("error_at") or None, checked_at=st.get("at"),
             fetched_at=fund["at"] if fund else None, listed_name=fund["name"] if fund else None,
             constituents=tuple(Constituent(k, n, Decimal(w), co, se, cu) for k, n, w, co, se, cu in rows_),
             constituent_rows=tuple(tuple(str(cell) for cell in row) for row in rows_),
@@ -270,7 +276,7 @@ class FundSnapshot:
         """A fetched list replaces the stored one: its rows, source, note, issuer country breakdown
         and TER (only when the fetch read one)."""
         self._record_fund(asset_id, rows(fetched.constituents))
-        values: dict = {"status": "ok", "source": fetched.source, "error": "",
+        values: dict = {"status": "ok", "source": fetched.source, "error": "", "error_at": "",
                         "lines": len(fetched.constituents), "product": None, "note": fetched.note.value,
                         "regions": [[fetched.fund_country, "1"]] if fetched.fund_country else []}
         if fetched.ter is not None:
@@ -280,21 +286,23 @@ class FundSnapshot:
     def record_upload(self, asset_id: str, lines: tuple[Constituent, ...]) -> None:
         """An uploaded list replaces the stored one and is kept until the next upload."""
         self._record_fund(asset_id, rows(lines))
-        self._set_status(asset_id, status="upload", source="Upload", url="", error="", lines=len(lines))
+        self._set_status(asset_id, status="upload", source="Upload", url="", error="", error_at="",
+                         lines=len(lines))
 
     def record_none(self, asset_id: str) -> None:
         """No source knows this (non-fund) position: nothing to ask again for a month."""
-        self._set_status(asset_id, status="none", source="", error="")
+        self._set_status(asset_id, status="none", source="", error="", error_at="")
 
     def record_error(self, asset_id: str, error: str) -> None:
-        """A source answered without a usable list: the failure is the fund's missing-list reason."""
-        self._set_status(asset_id, status="error", error=error)
+        """A source answered without a usable list: the failure is the fund's missing-list reason.
+        The stored list (if any) is untouched; ``error_at`` stamps this failure itself."""
+        self._set_status(asset_id, status="error", error=error, error_at=now())
 
     def record_unknown_issuer(self, asset_id: str) -> str:
         """No source knows the ISIN: record why and return the text (for the pass's error list)."""
         fact = self.facts(asset_id)
         text = _unknown(fact.issuer, fact.isin or self._isins.get(asset_id, ""))
-        self._set_status(asset_id, status="error", error=text)
+        self._set_status(asset_id, status="error", error=text, error_at=now())
         return text
 
     def set_manual_ter(self, asset_id: str, share: Decimal | None) -> None:
