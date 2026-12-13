@@ -6,32 +6,28 @@ weights in percent, no ISIN), or any list with a name and a weight column, in En
 when there is a valid one, else ticker and exchange, else the name. Weights are a share of the fund
 (0..1); what they leave open stays open (``xray.UNASSIGNED``).
 
-``fetch`` uses the UCITS issuer holdings library for supported issuers, by ISIN; other issuers use uploads.
-``Syncer.update_funds`` refreshes due lists after a run, but never replaces an upload. Requests are restricted
-to ``HOSTS`` and their answers are capped and checked before replacing a stored list.
+``acquisition.Pass.fetch`` gets a supported issuer's list by ISIN through the one guarded transport
+(the UCITS library is an internal detail there); other issuers use uploads. ``Syncer.update_funds``
+refreshes due lists after a run, but never replaces an upload; a fetched list is capped and checked
+for completeness inside acquisition before it replaces the stored one.
 """
 
 from __future__ import annotations
 
 import csv
-import html
 import io
 import json
 import logging
 import re
 import time
 import zipfile
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
-from pathlib import Path
 from xml.etree import ElementTree
 
-import httpx
-
-from . import costs, exposure, firds, meta_keys, xray
-from .assets import valid_isin
+from . import acquisition, costs, exposure, firds, meta_keys, xray
+from .acquisition import UCITS_ISSUERS, NoSource, SourceError, constituent_key
 from .logos import isin_of
 from .model import when
 from .state import State, now
@@ -40,6 +36,9 @@ from .web.i18n import N_
 from .xray import Constituent
 
 log = logging.getLogger(__name__)
+
+# The Finanzfluss page is parsed in acquisition (it is read there); the name stays here for its readers.
+finanzfluss_page = acquisition.finanzfluss_page
 
 WEIGHT = ("weight (%)", "gewichtung (%)", "weighting", "gewichtung", "weight", "anteil (%)", "% of net assets",
           "percent of fund", "constituent weight (base)")
@@ -86,25 +85,6 @@ def _header(line: str) -> tuple[str, list[str]] | None:
     return (delimiter, header) if _column(header, WEIGHT) is not None and _column(header, NAME) is not None else None
 
 
-def _key(isin: str, ticker: str, exchange: str, name: str) -> str:
-    """A constituent's key: its ISIN when valid, else ticker and exchange, else its name."""
-    code = isin.strip().upper()
-    # shortcut: without an ISIN, funds of different issuers only meet by ticker or name; OpenFIGI later.
-    return code if len(code) == 12 and code.isalnum() and valid_isin(code) else (
-        f"{ticker}:{exchange}".upper() if ticker else name.strip().upper())
-
-
-def records(rows: list[dict], source: str) -> tuple[Constituent, ...]:
-    """Constituents from an issuer's JSON rows ({isin, name, weight, country, sector, currency, ticker}); weights
-    in percent or as a share, like ``parse``."""
-    found = [(r, w) for r in rows if (w := _number(str(r.get("weight") or ""))) and str(r.get("name") or "").strip()]
-    scale = Decimal(100) if sum(w for _, w in found) > Decimal("1.5") else Decimal(1)
-    lines = tuple(Constituent(_key(str(r.get("isin") or ""), str(r.get("ticker") or ""), "", str(r["name"])),
-                              str(r["name"]).strip(), w / scale, str(r.get("country") or ""),
-                              str(r.get("sector") or ""), str(r.get("currency") or "")) for r, w in found)
-    return _usable(lines, source)
-
-
 def parse(data: bytes) -> tuple[Constituent, ...]:
     text = _text(data)
     lines = text.splitlines()
@@ -124,8 +104,8 @@ def parse(data: bytes) -> tuple[Constituent, ...]:
         w = _number(cell(row, weight))
         if not w or not cell(row, name):  # footer, empty and zero lines
             continue
-        found.append((_key(cell(row, isin), cell(row, ticker), cell(row, exchange), cell(row, name)), cell(row, name),
-                      w, row))
+        found.append((constituent_key(cell(row, isin), cell(row, ticker), cell(row, exchange),
+                                       cell(row, name)), cell(row, name), w, row))
     if not found:
         raise ValueError(N_("Die Positionsliste enthält keine Zeile mit Gewichtung."))
     # Weights in percent (iShares, most issuers) or already as a share.
@@ -134,84 +114,17 @@ def parse(data: bytes) -> tuple[Constituent, ...]:
                  for key, label, w, row in found)
 
 
-# ── fetching ─────────────────────────────────────────────────────────────────
-HOSTS = ("www.ishares.com", "www.blackrock.com", "etf.dws.com", "etf.deutsche-am.com", "www.ssga.com",
-         "www.amundietf.de", "www.de.vanguard",
-         "dng-api.invesco.com", "www.vanguard.co.uk", "www.vaneck.com", "europe.ark-funds.com",
-         "fundcentres.lgim.com", "fundcentres.landg.com", "hanetf.com", "www.finanzfluss.de")
-BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
-MAX_BYTES = 20 * 1024 * 1024
-ISHARES_MAX_BYTES = 50 * 1024 * 1024  # large bond funds publish much larger SpreadsheetML documents
+# ── fetching due dates ───────────────────────────────────────────────────────
 MAX_COLUMN = 16384  # Excel's last column, XFD
 REFRESH_DAYS = 0.75  # daily: the timer runs once a day, so the next day's run must find a list due
 NONE_DAYS = 30  # an ISIN no source knows is asked again after this
 TER_DAYS = 30  # Finanzfluss is asked for a fund's TER again after this
-PAUSE = 1.5  # seconds between two requests to an issuer: iShares answers a burst with HTTP 429
-# Amundi (and Lyxor): the product API answers a fund's composition by ISIN.
-AMUNDI = "https://www.amundietf.de/mapi/ProductAPI/getProductsData"
-# Issuer identifiers used by the product-list renewal script.
-VANGUARD = "https://www.vanguard.co.uk/gpx/graphql"
-VANGUARD_HEADERS = {"X-Consumer-ID": "uk2"}  # the consumer the site's own pages send
-VANGUARD_IDS = ('query($portIds: [String!]!) { funds(portIds: $portIds) { portId profile { '
-                'identifiers(altIds: ["ISIN"]) { altIdCode altIdValue } } } }')
-VANECK = "https://www.vaneck.com"
-VANECK_LIST = VANECK + "/de/de/factsheets/etfs/"
-VANECK_PAGE = VANECK + "/de/de/anlagen/{slug}/positionen/"
-ARK = "https://europe.ark-funds.com"
-ARK_LIST = ARK + "/de/funds/"
-# Finanzfluss: every ETF's page names its TER in the page's FAQ data ("… hat eine Gesamtkostenquote (TER) von 0,22%") -
-# the TER of a fund whose issuer lists none (Xtrackers, Invesco, Vanguard, VanEck, UBS, …), by ISIN.
-FINANZFLUSS = "https://www.finanzfluss.de/informer/etf/{isin}/"
-FINANZFLUSS_TER = re.compile(r"Gesamtkostenquote \(TER\) von (\d+(?:,\d+)?)\s*%")
-# The same page breaks the fund down: countries (ISO code, weight in %) and its own industries (German name, weight).
-FINANZFLUSS_COUNTRY = re.compile(r'sr-only[^>]*>([A-Z]{2})</span>.*?<progress[^>]*\svalue="([\d.]+)"', re.S)
-FINANZFLUSS_SECTOR = re.compile(r'class="label[^"]*">([^<]+)</div>.*?<progress[^>]*\svalue="([\d.]+)"', re.S)
-# Finanzfluss' industries -> GICS sector, by the first word part that matches (checked in this order); a name none
-# matches stays unassigned and is listed under "Ohne passende Kategorie".
-FINANZFLUSS_SECTORS = (
-    (("kommunikationsgerät", "halbleiter", "software", "hardware", "it-", "elektron", "technologie"),
-     "Information Technology"),
-    (("bank", "versicher", "kredit", "finanz", "kapitalm", "börse", "vermögensverwalt"), "Financials"),
-    (("pharma", "biotech", "medizin", "gesundheit", "life science", "biowissenschaft"), "Health Care"),
-    (("lebensmittel", "getränk", "tabak", "haushalt", "körperpflege", "basiskonsum", "drogerie"), "Consumer Staples"),
-    (("fahrzeug", "automob", "zykl", "einzelhandel", "hotel", "restaurant", "freizeit", "bekleid", "luxus",
-      "gebrauchsg", "verbraucherdienst"), "Consumer Discretionary"),
-    (("medien", "telekom", "unterhaltung", "kommunikation"), "Communication Services"),
-    (("baustoff", "chemi", "metall", "bergbau", "rohstoff", "verpack", "papier", "material", "stahl", "gold"),
-     "Materials"),
-    (("öl", "gas", "energie", "kohle"), "Energy"),
-    (("versorg", "strom", "wasser"), "Utilities"),
-    (("immobil", "reit"), "Real Estate"),
-    (("industrie", "luft", "raumfahrt", "verteidigung", "maschinen", "transport", "logistik", "bau", "elektrische",
-      "investitionsg", "gewerbl", "dienstleist"), "Industrials"))
-# The fund finder's data: {portfolioId: {isin, productPageUrl, fundName, ...}} for every product the country's site
-# sells. A product has the same number on every site; since the German and UK sites were rebuilt (10/2026) only some
-# countries still answer, and each lists other funds - asked in turn until one knows the ISIN. The German site's new
-# product list reads the same rows from a screener server (first: it also lists the German-domiciled (DE) funds).
-ISHARES_SCREENERS = (
-    "https://www.ishares.com/varnish-api/blk-product-screener-server/api/v1/product-screener/product-data"
-    "?country=de&language=de&siteName=de-ishares-v2&userType=individual",
-    *(f"https://www.ishares.com/{site}/product-screener/product-screener-v3.1.jsn?dcrPath=/templatedata/config/"
-    f"product-screener-v3/data/{data}/product-screener/ishares-product-screener-backend-config"
-    "&siteEntryPassthrough=true"
-    for site, data in (("nl/particuliere-belegger/nl", "nl/nl"), ("it/investitore-privato/it", "it/it"),
-                       ("es/inversor-particular/es", "es/es"), ("uk/individual/en", "en/uk"))))
-# The page's name after the number is optional: links often end at the number (.../produkte/308858/).
-PRODUCT_PATH = re.compile(r"/(?:products|produkte)/(\d{4,8})(?:/([a-z0-9-]{3,120}))?")
 # Only while the fund finder is down: product ids confirmed by another project's live check (dmxch/openfolio,
 # 2026-06). Never a guess - a wrong id can be another fund's list.
 ISHARES = {
     "IE00B4L5Y983": ("251882", "ishares-msci-world-ucits-etf-acc-fund"),
     "IE00BKM4GZ66": ("264659", "ishares-msci-emerging-markets-imi-ucits-etf"),
 }
-
-
-class SourceError(Exception):
-    """The source answered, but not with a usable holdings list; the text is shown on the page."""
-
-
-class NoSource(Exception):
-    """No source knows this ISIN (a stock, or a fund of another issuer): upload only."""
 
 
 # L&G: a fund's daily holdings CSV ("Fundholdings.csv") keeps its document id; the user saves its address once.
@@ -223,16 +136,11 @@ def lgim_doc(url: str) -> bool:
     return bool(LGIM_DOC.match(url.strip()))
 
 
-def _product(m: re.Match) -> tuple[str, str]:
-    # Any name serves: the export finds the list by the number (``holdings`` like the reference implementation).
-    return m.group(1), m.group(2) or "holdings"
-
-
 def xlsx_rows(data: bytes) -> list[list[str]]:
     """The first sheet of an XLSX as rows of text - enough for a holdings export, no styles or formulas."""
     try:
         book = zipfile.ZipFile(io.BytesIO(data))
-        if sum(i.file_size for i in book.infolist()) > 2 * MAX_BYTES:  # a zip bomb, not a holdings list
+        if sum(i.file_size for i in book.infolist()) > 2 * acquisition.MAX_BYTES:  # a zip bomb, not a holdings list
             raise SourceError(N_("Die XLSX-Datei ist zu groß."))
         names = book.namelist()
         shared: list[str] = []
@@ -275,25 +183,6 @@ def _rows_to_csv(rows: list[list[str]]) -> bytes:
     return out.getvalue().encode()
 
 
-def finanzfluss_page(page: str) -> dict:
-    """TER, countries and industries of a Finanzfluss ETF page; the industries as GICS sectors where one fits."""
-    def block(start: str, end: str) -> str:
-        i = page.find(start)
-        j = page.find(end, i + 1) if i >= 0 else -1
-        return page[i:j] if i >= 0 and j > i else ""
-
-    ter = _ter({"ter": m.group(1)}) if (m := FINANZFLUSS_TER.search(page)) else None
-    regions = [[code, str(Decimal(w) / 100)] for code, w in FINANZFLUSS_COUNTRY.findall(block(">Länder", ">Regionen"))]
-    sectors = [[_gics(html.unescape(name).strip()), str(Decimal(w) / 100)]
-               for name, w in FINANZFLUSS_SECTOR.findall(block(">Branchen", ">Anlageklassen"))]
-    return {"ter": ter, "regions": regions, "sectors": sectors}
-
-
-def _gics(name: str) -> str:
-    lower = name.lower()
-    return next((sector for parts, sector in FINANZFLUSS_SECTORS if any(p in lower for p in parts)), name)
-
-
 def parse_file(data: bytes) -> tuple[Constituent, ...]:
     """A holdings file as CSV or XLSX (also when it is named .xls, like UBS' download)."""
     if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":  # the binary Excel 97 format (OLE2)
@@ -301,260 +190,6 @@ def parse_file(data: bytes) -> tuple[Constituent, ...]:
     if data[:2] != b"PK":
         return parse(data)
     return parse(_rows_to_csv(xlsx_rows(data)))
-
-
-def _usable(lines: tuple[Constituent, ...], source: str) -> tuple[Constituent, ...]:
-    total = sum((c.weight for c in lines), Decimal(0))
-    if len(lines) < 5 or not Decimal("0.5") <= total <= Decimal("1.1"):
-        raise SourceError(f"{source}: unvollständige Positionsliste ({len(lines)} Zeilen, {total * 100:.0f} %).")
-    return lines
-
-
-# The fields that carry the TER in percent (#142): iShares' screener has "ter" ("-" when empty) and "ter_ocf", SPDR's
-# fund finder "ter" as ["0,30%", 0.3], Amundi's product API the characteristic "TER".
-TER_FIELDS = ("ter", "ter_ocf", "onGoingCharges", "fees", "totalExpenseRatio")
-
-
-def _ter(row: dict) -> Decimal | None:
-    """The TER of a fund finder row as a share, if one of ``TER_FIELDS`` holds a plausible percentage."""
-    for key in TER_FIELDS:
-        value = row.get(key)
-        if isinstance(value, dict):  # {"r": 0.2, "d": "0.20"}: raw and display value
-            value = value.get("r", value.get("raw", value.get("d")))
-        if isinstance(value, list):  # ["0,30%", 0.3]: display and raw value
-            value = value[-1] if value else None
-        try:
-            number = Decimal(str(value).replace("%", "").replace(",", ".").strip())
-        except InvalidOperation:
-            continue
-        if number.is_finite() and 0 <= number <= 3:
-            return number / 100
-    return None
-
-
-def _raw(value):
-    """The fund finder's value: plain, or {"d": shown, "r": raw} like its numbers."""
-    return (value.get("r") or value.get("d")) if isinstance(value, dict) else value
-
-
-def _only_sources(request: httpx.Request) -> None:
-    if request.url.scheme != "https" or request.url.host not in HOSTS:
-        raise httpx.UnsupportedProtocol(f"Anfrage an {request.url.host} abgelehnt")
-
-
-def finder_rows(rows: object) -> Iterator[tuple[str, tuple[str, str], dict]]:
-    """ISIN, product (number, page name) and the row of every product in a fund finder's answer: the number from
-    the page link, else ``portfolioId``, else the list's key."""
-    for key, row in rows.items() if isinstance(rows, dict) else ():
-        code = _raw(row.get("isin")) if isinstance(row, dict) else None
-        if not isinstance(code, str):
-            continue
-        m = PRODUCT_PATH.search(str(_raw(row.get("productPageUrl")) or ""))
-        number = str(_raw(row.get("portfolioId")) or key)
-        if m or re.fullmatch(r"\d{4,8}", number):
-            yield code.strip().upper(), _product(m) if m else (number, "holdings"), row
-
-
-# ISIN -> product number of every iShares fund the fund finders listed, shipped with the release
-# (scripts/ishares_products.py, renewed weekly by .github/workflows/ishares-products.yml): no container has to
-# read the finders' megabytes for a fund in it. A number never changes, so the file only grows.
-PRODUCTS_FILE = Path(__file__).with_name("ishares_products.json")
-KNOWN: dict[str, str] = json.loads(PRODUCTS_FILE.read_text()) if PRODUCTS_FILE.exists() else {}
-# The same for other issuers whose source needs an id of their own: {issuer: {ISIN: id}} (Vanguard's portfolio ids).
-FUNDS_FILE = Path(__file__).with_name("fund_products.json")
-PRODUCTS: dict[str, dict[str, str]] = json.loads(FUNDS_FILE.read_text()) if FUNDS_FILE.exists() else {}
-
-
-class Sources:
-    def __init__(self, *, transport: httpx.BaseTransport | None = None, timeout: float = 60.0):
-        # Redirects only to the sources themselves; a browser's name, or the issuers' CDN refuses.
-        self._http = httpx.Client(timeout=timeout, transport=transport, follow_redirects=True,
-                                  headers={"User-Agent": BROWSER, "Accept": "*/*"},
-                                  event_hooks={"request": [_only_sources]})
-        self._ishares: dict[str, tuple[str, str]] | None = None
-        self._finder_ok = False  # one fund finder answered with products this pass
-        self._ter: dict[str, Decimal] = {}
-        self._country: dict[str, str] = {}  # iShares' fund finder: the one country a fund invests in
-        self.finder_error = ""  # why the fund finder gave no products this pass: an unknown ISIN may still be iShares'
-        self.limited = ""  # iShares said "too many requests" (429): nothing more is asked this pass
-        self.note = ""  # what the last list is, if it is no plain holdings list (a swap ETF's basket)
-        self._sent = 0.0
-
-
-    def _read_finder(self, url: str, known: dict[str, tuple[str, str]]) -> None:
-        rows: object = None
-        try:
-            data = self._get(url, "iShares-Fondsfinder")
-            rows = json.loads(data) if data is not None else None
-            error = "" if data is not None else "iShares-Fondsfinder: HTTP 404"
-        except SourceError as e:
-            error = str(e)
-        except ValueError:
-            error = "iShares-Fondsfinder: Antwort ist kein JSON (vermutlich eine Zwischenseite)."
-        found = 0
-        for code, product, row in finder_rows(rows):
-            if not known:  # names only, no values: which field holds the TER (#142)
-                log.info("iShares fund finder: fields of a product: %s", ", ".join(sorted(map(str, row))))
-            known.setdefault(code, product)
-            if (ter := _ter(row)) is not None:
-                self._ter.setdefault(code, ter)
-            if (country := str(row.get("aladdinCountry") or "").strip()) and country != "Weitere":
-                self._country.setdefault(code, country)  # a single-country fund's country ("Indien")
-            found += 1
-        if found:
-            self._finder_ok, self.finder_error = True, ""
-        elif not self._finder_ok:
-            if not error:
-                first = next(iter(rows.values()), None) if isinstance(rows, dict) else None
-                log.warning("iShares fund finder: no products; answer %s, first %s: %s", type(rows).__name__,
-                            type(first).__name__, ", ".join(sorted(map(str, first)))[:500]
-                            if isinstance(first, dict) else "-")
-                error = ("iShares-Fondsfinder: Antwort ohne Produkte mit ISIN und Produktseite "
-                         f"({len(rows) if isinstance(rows, dict | list) else 0} Einträge).")
-            self.finder_error = error
-
-
-    def _finder_facts(self, isin: str) -> None:
-        """A fund found in the shipped list skipped the fund finder; its TER and country are read there once a
-        pass (the German screener: it lists every fund the shipped list has)."""
-        if isin in KNOWN and self._ishares is None:
-            self._ishares = {}
-            self._read_finder(ISHARES_SCREENERS[0], self._ishares)
-
-    def fund_country(self, isin: str) -> list[list[str]]:
-        """A single-country fund's whole weight in its country, as its issuer names it (else nothing)."""
-        self._finder_facts(isin)
-        return [[self._country[isin], "1"]] if isin in self._country else []
-
-    def ter(self, isin: str) -> Decimal | None:
-        """The TER the issuer lists for ``isin``, as far as a fetch of this pass read it."""
-        self._finder_facts(isin)
-        return self._ter.get(isin)
-
-    def close(self) -> None:
-        self._http.close()
-
-    def _get(self, url: str, source: str, body: dict | None = None, headers: dict | None = None,
-             *, max_bytes: int | None = None) -> bytes | None:
-        """The body, or None for 404; read no more than ``MAX_BYTES``. Requests are spaced by ``PAUSE``; after a
-        429 none is sent this pass."""
-        limit = MAX_BYTES if max_bytes is None else max_bytes
-        if self.limited:
-            raise SourceError(self.limited)
-        time.sleep(max(0.0, self._sent + PAUSE - time.monotonic()))
-        self._sent = time.monotonic()
-        try:
-            with self._http.stream("POST" if body else "GET", url, json=body, headers=headers) as r:
-                if r.status_code == 404:
-                    return None
-                if r.status_code == 429:
-                    self.limited = (f"{source}: zu viele Anfragen (HTTP 429) - beim nächsten Abruf wird wieder "
-                                    "gefragt.")
-                    raise SourceError(self.limited)
-                if r.status_code >= 400:
-                    raise SourceError(f"{source}: HTTP {r.status_code}")
-                data = bytearray()  # not bytes +=: that copies the whole buffer for every chunk
-                for chunk in r.iter_bytes():
-                    data += chunk
-                    if len(data) > limit:
-                        raise SourceError(f"{source}: Antwort größer als {limit // 1024 // 1024} MB")
-                return bytes(data)
-        except httpx.HTTPError as e:
-            raise SourceError(f"{source} ist nicht erreichbar ({type(e).__name__}).") from e
-
-
-    def amundi(self, isin: str) -> tuple[Constituent, ...] | None:
-        body = {"productIds": [isin], "productType": "PRODUCT",
-                "characteristics": ["FUND_REPLICATION_METHODOLOGY", "TER"],
-                "composition": {"compositionFields": ["isin", "name", "weight", "currency", "sector", "countryOfRisk",
-                                                      "bbg"]}}
-        for language in ("en", "de"):
-            body["context"] = {"countryCode": "DEU", "languageCode": language, "userProfileName": "RETAIL"}
-            try:
-                product = (json.loads(self._get(AMUNDI, "Amundi", body) or b"{}").get("products") or [{}])[0]
-            except SourceError:
-                if language == "de" or self.limited:
-                    raise
-                continue
-            except ValueError as e:
-                if language == "de":
-                    raise SourceError("Amundi: Antwort ist kein JSON.") from e
-                continue
-            rows = [{**r.get("compositionCharacteristics", {}), "weight": r.get("weight")}
-                    for r in (product.get("composition") or {}).get("compositionData") or []]
-            if rows:
-                break
-        if not rows:
-            return None
-        characteristics = product.get("characteristics") or {}
-        if "swap" in str(characteristics.get("FUND_REPLICATION_METHODOLOGY", "")).lower():
-            self.note = "swap"
-        if (ter := _ter({"ter": characteristics.get("TER")})) is not None:
-            self._ter.setdefault(isin, ter)
-        return records([{**r, "country": r.get("countryOfRisk"), "ticker": r.get("bbg")} for r in rows], "Amundi")
-
-    def _graphql(self, query: str, variables: dict) -> dict:
-        try:
-            answer = json.loads(self._get(VANGUARD, "Vanguard", {"query": query, "variables": variables},
-                                          VANGUARD_HEADERS) or b"{}")
-        except ValueError as e:
-            raise SourceError("Vanguard: Antwort ist kein JSON.") from e
-        return answer.get("data") or {}
-
-
-    def vanguard_ids(self) -> dict[str, str]:
-        """ISIN -> portfolio id of every Vanguard fund: the ids are four digits, asked a thousand at a time."""
-        found: dict[str, str] = {}
-        for start in range(0, 10000, 1000):
-            for f in self._graphql(VANGUARD_IDS, {"portIds": [f"{n:04d}" for n in range(start, start + 1000)]}
-                                   ).get("funds") or []:
-                for i in (f.get("profile") or {}).get("identifiers") or []:
-                    if valid_isin(str(i.get("altIdValue") or "")):
-                        found.setdefault(str(i["altIdValue"]), str(f.get("portId")))
-        return found
-
-
-    def vaneck_ids(self) -> dict[str, str]:
-        """ISIN -> "block:page:ticker" of every VanEck fund whose holdings page names its ISIN."""
-        found: dict[str, str] = {}
-        listing = (self._get(VANECK_LIST, "VanEck") or b"").decode(errors="replace")
-        for slug in sorted(set(re.findall(r'href="/de/de/anlagen/([a-z0-9-]+)/"', listing))):
-            page = (self._get(VANECK_PAGE.format(slug=slug), "VanEck") or b"").decode(errors="replace")
-            block = re.search(r'<ve-holdingsblock[^>]*data-blockid="(\d+)"[^>]*data-pageid="(\d+)"', page)
-            ticker = re.search(r"<ve-fundticker[^>]*>([A-Z0-9]+)<", page)
-            if block and ticker:
-                for code in set(re.findall(r"\b(?:IE|NL|LU)[A-Z0-9]{9}\d\b", page)):
-                    if valid_isin(code):
-                        found.setdefault(code, f"{block[1]}:{block[2]}:{ticker[1]}")
-        return found
-
-
-    def ark_ids(self) -> dict[str, str]:
-        """ISIN -> "<kind>/<slug>" of every fund on ARK Europe's fund list."""
-        found: dict[str, str] = {}
-        listing = (self._get(ARK_LIST, "ARK") or b"").decode(errors="replace")
-        for fund in sorted(set(re.findall(r'href="/de/funds/([a-z-]+/[a-z0-9-]+)/"', listing))):
-            page = (self._get(f"{ARK_LIST}{fund}/", "ARK") or b"").decode(errors="replace")
-            for code in set(re.findall(r"\bIE[A-Z0-9]{9}\d\b", page)):
-                if valid_isin(code):
-                    found.setdefault(code, fund)
-        return found
-
-
-    def finanzfluss(self, isin: str) -> dict:
-        """The fund's page at Finanzfluss: {ter, regions: [[code, w]], sectors: [[GICS sector, w]]}."""
-        return finanzfluss_page((self._get(FINANZFLUSS.format(isin=isin.lower()), "Finanzfluss") or b"")
-                                .decode(errors="replace"))
-
-
-def fetch(sources: Sources, isin: str, *, by: str = "") -> tuple[tuple[Constituent, ...], str]:
-    """Fetch holdings through the UCITS library for supported issuers, by ISIN."""
-    from .ucits_source import _acquire
-
-    sources.note = ""
-    if by in UCITS_ISSUERS and valid_isin(isin) and (lines := _acquire(sources, isin, by)):
-        return lines, by
-    raise NoSource(isin)
 
 
 # ── the depot ────────────────────────────────────────────────────────────────
@@ -657,7 +292,6 @@ ISSUERS = {"iShares": r"\bishares\b", "SPDR": r"\bspdr\b|state street", "Xtracke
            "Deka": r"\bdeka\b", "First Trust": r"first trust", "ARK": r"\bark\b|\brize\b",
            "BNP Paribas": r"\bbnp\b",
            "HANetf": r"\bhan-?etf\b|future of defence|\bemqq\b"}
-UCITS_ISSUERS = frozenset({"iShares", "Xtrackers", "SPDR", "Amundi", "Invesco", "Vanguard"})
 FUND_NAME = re.compile(r"\b(?:etf|ucits|fonds|fund|index|msci|ftse|s&p ?500|stoxx|nasdaq)\b", re.I)
 
 
@@ -668,8 +302,8 @@ def issuer(position: dict, st: dict) -> str:
     if st.get("url"):
         return "L&G" if lgim_doc(st["url"]) else "iShares"
     return (next((k for k, pattern in ISSUERS.items() if re.search(pattern, position["name"], re.I)), "")
-            or ("iShares" if position.get("isin") in KNOWN or position.get("isin") in ISHARES else "")
-            or next((k for k, ids in PRODUCTS.items() if position.get("isin") in ids), ""))
+            or ("iShares" if position.get("isin") in acquisition.KNOWN or position.get("isin") in ISHARES else "")
+            or next((k for k, ids in acquisition.PRODUCTS.items() if position.get("isin") in ids), ""))
 
 
 def is_fund(position: dict, st: dict) -> bool:
@@ -681,7 +315,7 @@ def is_ishares(position: dict, st: dict) -> bool:
     return issuer(position, st) == "iShares"
 
 
-def update(state: State, depot: Depot, sources: Sources, *, force: bool = False, budget: float = BUDGET,
+def update(state: State, depot: Depot, sources: acquisition.Pass, *, force: bool = False, budget: float = BUDGET,
            only: str = "") -> Result:
     """Fetch due holdings; uploaded files are kept. ``force`` ignores age, ``only`` selects one asset."""
     deadline = time.monotonic() + budget
@@ -691,7 +325,7 @@ def update(state: State, depot: Depot, sources: Sources, *, force: bool = False,
         state.delete_meta(meta_keys.FUNDS_PROGRESS())
 
 
-def _update(state: State, depot: Depot, sources: Sources, force: bool, deadline: float, only: str) -> Result:
+def _update(state: State, depot: Depot, sources: acquisition.Pass, force: bool, deadline: float, only: str) -> Result:
     result = Result()
     todo = [p for p in depot.positions if p["id"] == only] if only else depot.positions
     for n, p in enumerate(todo, 1):
@@ -711,7 +345,7 @@ def _update(state: State, depot: Depot, sources: Sources, force: bool, deadline:
                 if not is_fund(p, st):
                     continue
                 raise SourceError("Wealthfolio kennt keine ISIN zu diesem ETF. Lade die Positionsliste hoch.")
-            lines, source = fetch(sources, p["isin"], by=by)
+            fetched = sources.fetch(p["isin"], by=by)
         except NoSource:
             if is_fund(p, st):
                 _failed(state, p, result, SourceError(_unknown(by, p["isin"])))
@@ -723,11 +357,12 @@ def _update(state: State, depot: Depot, sources: Sources, force: bool, deadline:
             if is_fund(p, st):  # a stock the search couldn't check isn't shown, so it isn't counted either
                 result.errors.append(f"{p['name']}: {e}")
         else:
-            state.set_fund(p["id"], p["name"], rows(lines))
-            ter = sources.ter(p["isin"])
-            set_status(state, p["id"], status="ok", source=source, error="", lines=len(lines), product=None,
-                       note=sources.note, regions=sources.fund_country(p["isin"]),
-                       **({"ter": str(ter), "ter_source": source, "ter_at": now()} if ter is not None else {}))
+            state.set_fund(p["id"], p["name"], rows(fetched.constituents))
+            set_status(state, p["id"], status="ok", source=fetched.source, error="",
+                       lines=len(fetched.constituents), product=None, note=fetched.note,
+                       regions=[[fetched.fund_country, "1"]] if fetched.fund_country else [],
+                       **({"ter": str(fetched.ter), "ter_source": fetched.source, "ter_at": now()}
+                          if fetched.ter is not None else {}))
             result.fetched += 1
     _fill_ters(state, depot, sources, deadline, only, force)
     record(state, fetched=result.fetched, none=result.none, failed=len(result.errors),
@@ -735,7 +370,7 @@ def _update(state: State, depot: Depot, sources: Sources, force: bool, deadline:
     return result
 
 
-def _fill_ters(state: State, depot: Depot, sources: Sources, deadline: float, only: str, force: bool) -> None:
+def _fill_ters(state: State, depot: Depot, sources: acquisition.Pass, deadline: float, only: str, force: bool) -> None:
     """Every fund's Finanzfluss page, every ``TER_DAYS``: its TER where the issuer lists none (the user's own stays
     first), and its countries and industries - the last resort for Wealthfolio's taxonomies (``_write_asset``)."""
     funds = state.funds()

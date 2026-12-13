@@ -42,13 +42,14 @@ def site(tmp_path_factory):
     mp.setenv("COMPANION_RECALC_WAIT", "0")
     import httpx
 
-    from brokersync import lookthrough
+    from brokersync import acquisition
 
-    real = lookthrough.Sources  # the conftest's guard is per test; this module's setup runs before it
-    mp.setattr(lookthrough, "PAUSE", 0)
-    mp.setattr(lookthrough, "KNOWN", {})
-    mp.setattr(lookthrough, "PRODUCTS", {})
-    mp.setattr(lookthrough, "Sources", lambda: real(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
+    real = acquisition.Pass  # the conftest's guard is per test; this module's setup runs before it
+    mp.setattr(acquisition, "PAUSE", 0)
+    mp.setattr(acquisition, "KNOWN", {})
+    mp.setattr(acquisition, "PRODUCTS", {})
+    mp.setattr(acquisition, "Pass",
+               lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(404))))
     tmp = tmp_path_factory.mktemp("ui")
     mp.setenv("COMPANION_RUNTIME", str(tmp / "no-runtime"))
     client, _, _ = make(tmp / "data")

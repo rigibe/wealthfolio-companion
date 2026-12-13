@@ -2,7 +2,7 @@
 how the funds overlap, and the cluster risks over the user's limits.
 
 The positions of all Wealthfolio accounts are read in the background (#104) and kept for ``READ_SECONDS``.
-A fund counts as one once its holdings list is there - fetched from its issuer (``lookthrough.fetch``)
+A fund counts as one once its holdings list is there - fetched from its issuer (``acquisition.Pass.fetch``)
 or uploaded; until then it is one line of its own, never guessed.
 """
 
@@ -21,7 +21,7 @@ from fastapi.responses import HTMLResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUpload
 
-from ... import exposure, lookthrough, meta_keys, xray
+from ... import acquisition, exposure, lookthrough, meta_keys, xray
 from ...sync import AlreadyRunning
 from ...wealthfolio import WealthfolioError
 from .. import inputs
@@ -266,7 +266,7 @@ async def lookthrough_upload(request: Request, ctx: Ctx):
         return redirect(request, "/lookthrough", tr(request, "Die Datei ist zu groß (höchstens 5 MB)."), "error")
     try:
         lines = await run_in_threadpool(lookthrough.parse_file, data)  # never on the event loop: the UI stays
-    except (ValueError, lookthrough.SourceError) as e:
+    except (ValueError, acquisition.SourceError) as e:
         return redirect(request, "/lookthrough", tr(request, str(e)), "error")
     ctx.state.set_fund(asset_id, position["name"], lookthrough.rows(lines))
     lookthrough.set_status(ctx.state, asset_id, status="upload", source="Upload", url="", error="", lines=len(lines))
