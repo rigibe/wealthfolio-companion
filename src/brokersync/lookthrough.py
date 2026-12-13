@@ -38,9 +38,6 @@ from .xray import Constituent
 
 log = logging.getLogger(__name__)
 
-# The Finanzfluss page is parsed in acquisition (it is read there); the name stays here for its readers.
-finanzfluss_page = acquisition.finanzfluss_page
-
 WEIGHT = ("weight (%)", "gewichtung (%)", "weighting", "gewichtung", "weight", "anteil (%)", "% of net assets",
           "percent of fund", "constituent weight (base)")
 NAME = ("name", "bezeichnung", "emittent", "security name", "security description", "wertpapiere")
@@ -358,10 +355,6 @@ def cost(state: State, depot: Depot, cfg) -> costs.DepotCost:
                                 tuple(p.get("trades", ())), snapshot.facts(p["id"]).ter) for p in depot.positions]
     return costs.depot(positions, datetime.now(UTC).date(), broker,
                        {k: model(v) for k, v in cfg.cost_models.items()})
-
-
-# Constituents as stored rows - the converter lives with the snapshot that records them.
-rows = fund_snapshot.rows
 
 
 def holdings(state: State, depot: Depot) -> list[xray.Holding]:

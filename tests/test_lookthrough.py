@@ -649,7 +649,9 @@ FF_PAGE = ('"text":"Der Example Fonds hat eine Gesamtkostenquote (TER) von 0,22%
 
 
 def test_finanzfluss_breaks_down_a_fund_whose_list_names_no_countries_or_sectors(tmp_path, seed_fund):
-    ff = lookthrough.finanzfluss_page(FF_PAGE)
+    from brokersync import acquisition
+
+    ff = acquisition.finanzfluss_page(FF_PAGE)
     assert ff["ter"] == D("0.0022") and ff["regions"] == [["US", "0.7"], ["DE", "0.2"]]
     assert ff["sectors"] == [["Information Technology", "0.5"], ["Consumer Discretionary", "0.3"],
                              ["Exotisches", "0.05"]]
