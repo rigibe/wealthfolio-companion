@@ -84,13 +84,10 @@ def test_taxonomy_coverage_reads_current_manual_and_empty_assignments(tmp_path):
     assert "43.21 % zugeordnet" in page and "0.0 % zugeordnet" in page
 
 
-def test_taxonomies_name_finanzfluss_as_the_source(tmp_path):
-    import json
-
+def test_taxonomies_name_finanzfluss_as_the_source(tmp_path, seed_fund):
     client, _, _ = _client(tmp_path)
     state = State(tmp_path)
-    state.set_fund(FUND, "World", LINES)
-    state.set_meta(meta_keys.FUND(FUND), json.dumps({"from_finanzfluss": ["regions", "industries_gics"]}))
+    seed_fund(state, FUND, "World", LINES, fallback_used=["regions", "industries_gics"])
     page = client.get("/services/taxonomies").text
     assert page.count("Finanzfluss") == 2
     assert "Gesamtaufteilung des Fonds" not in page

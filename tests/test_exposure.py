@@ -11,19 +11,23 @@ from brokersync import exposure
 D = Decimal
 
 
-def _fund(*lines):
-    return {"constituents": [list(line) for line in lines]}
+def _fund(*lines, breakdown=(), ff_regions=(), ff_sectors=()):
+    return exposure.FundInput(
+        tuple(tuple(line) for line in lines),
+        tuple(tuple(pair) for pair in breakdown),
+        tuple((name, D(weight)) for name, weight in ff_regions),
+        tuple((name, D(weight)) for name, weight in ff_sectors))
 
 
-def _prepare(funds, status=None):
-    return exposure.prepare(funds, status or {})
+def _prepare(funds):
+    return exposure.prepare(funds)
 
 
 # ── preparation ──────────────────────────────────────────────────────────────
 
 def test_preparation_substitutes_the_issuers_country_breakdown_for_every_line():
-    prepared = _prepare({"f": _fund(["1", "A", "0.5", "US", "IT", "USD"], ["2", "B", "0.3", "", "Health", "EUR"])},
-                        {"f": {"regions": [["DE", "0.75"], ["FR", "0.25"]]}})
+    prepared = _prepare({"f": _fund(["1", "A", "0.5", "US", "IT", "USD"], ["2", "B", "0.3", "", "Health", "EUR"],
+                                     breakdown=[["DE", "0.75"], ["FR", "0.25"]])})
     lines = prepared.fund("f").lines
     # every line's own country is blanked; the breakdown rows carry the fund's geography
     assert [(line[1], line[3], line[4]) for line in lines] == [("A", "", "IT"), ("B", "", "Health"),
@@ -51,13 +55,13 @@ def test_preparation_keeps_the_last_country_named_for_the_same_company():
 
 
 def test_preparation_attaches_each_funds_fallback_breakdown_as_weights():
-    prepared = _prepare({"f": _fund(["1", "A", "0.5", "US", "IT", ""])},
-                        {"f": {"ff_regions": [["US", "0.9"]], "ff_sectors": [["Technology", "0.8"]]},
-                         "only-status": {"ff_regions": [["DE", "1"]], "ff_sectors": [["Health Care", "1"]]}})
+    prepared = _prepare({"f": _fund(["1", "A", "0.5", "US", "IT", ""],
+                                     ff_regions=[["US", "0.9"]], ff_sectors=[["Technology", "0.8"]]),
+                         "only-fallback": _fund(ff_regions=[["DE", "1"]], ff_sectors=[["Health Care", "1"]])})
     fund = prepared.fund("f")
     assert fund.fallback_country == (("US", D("0.9")),)
     assert fund.fallback_sector == (("Technology", D("0.8")),)
-    fallback_only = prepared.fund("only-status")
+    fallback_only = prepared.fund("only-fallback")
     assert fallback_only.lines == () and fallback_only.fallback_country == (("DE", D(1)),)
     assert prepared.fund("unknown") is None
 
@@ -68,8 +72,8 @@ COUNTRY_CATEGORIES = {"united states": "country_US", "germany": "country_DE", "f
 SECTOR_CATEGORIES = {"information technology": "45", "industrials": "20", "health care": "35", "financials": "40"}
 
 
-def _taxonomy(funds, status, asset, countries=COUNTRY_CATEGORIES, sectors=SECTOR_CATEGORIES):
-    return exposure.taxonomy(_prepare(funds, status), asset,
+def _taxonomy(funds, asset, countries=COUNTRY_CATEGORIES, sectors=SECTOR_CATEGORIES):
+    return exposure.taxonomy(_prepare(funds), asset,
                              categories={"country": countries, "sector": sectors})
 
 
@@ -80,7 +84,7 @@ def _taxonomy(funds, status, asset, countries=COUNTRY_CATEGORIES, sectors=SECTOR
     ("vereinigte staaten von amerika", "country_US"),
 ])
 def test_taxonomy_maps_country_names_to_wealthfolios_categories(country, category):
-    result = _taxonomy({"f": _fund(["1", "A", "1", country, "", ""])}, {}, "f")
+    result = _taxonomy({"f": _fund(["1", "A", "1", country, "", ""])}, "f")
     assert result.assignments["country"] == ((category, 10000),)
     assert result.fallback == ()
 
@@ -88,7 +92,7 @@ def test_taxonomy_maps_country_names_to_wealthfolios_categories(country, categor
 def test_taxonomy_merges_the_spellings_of_one_country_and_one_sector():
     result = _taxonomy({"f": _fund(["1", "A", "0.3", "USA", "IT", ""],
                                     ["2", "B", "0.3", "us", "Information Technology", ""],
-                                    ["3", "C", "0.3", "United States", "Technologie", ""] )}, {}, "f")
+                                    ["3", "C", "0.3", "United States", "Technologie", ""] )}, "f")
     assert result.assignments["country"] == (("country_US", 9000),)
     assert result.assignments["sector"] == (("45", 9000),)  # IT / Technologie count for Information Technology
 
@@ -96,7 +100,7 @@ def test_taxonomy_merges_the_spellings_of_one_country_and_one_sector():
 def test_taxonomy_reports_unmatched_and_deliberate_apart_and_drops_empty_names():
     result = _taxonomy({"f": _fund(["1", "A", "0.4", "Narnia", "Cash", ""],
                                     ["2", "B", "0.3", ",", "Other", ""],
-                                    ["3", "C", "0.3", "Germany", "Treasuries", ""] )}, {}, "f")
+                                    ["3", "C", "0.3", "Germany", "Treasuries", ""] )}, "f")
     assert result.unmatched == ("Narnia",)
     assert result.deliberate == ("Cash", "Other", "Treasuries")
     assert result.assignments["country"] == (("country_DE", 3000),)
@@ -106,13 +110,13 @@ def test_taxonomy_reports_unmatched_and_deliberate_apart_and_drops_empty_names()
 def test_taxonomy_includes_negative_weights_and_scales_overweight_down():
     # a negative mapped line counts in the total the overweight is scaled by
     result = _taxonomy({"f": _fund(["1", "A", "1.1", "United States", "", ""],
-                                    ["2", "B", "-0.05", "Germany", "", ""] )}, {}, "f")
+                                    ["2", "B", "-0.05", "Germany", "", ""] )}, "f")
     assert result.assignments["country"] == (("country_US", 10476),)  # 1.1 / 1.05, truncated
 
 
 def test_taxonomy_truncates_to_basis_points_and_never_scales_up():
     result = _taxonomy({"f": _fund(["1", "A", "0.33335", "United States", "", ""],
-                                    ["2", "B", "0.00009", "Germany", "", ""] )}, {}, "f")
+                                    ["2", "B", "0.00009", "Germany", "", ""] )}, "f")
     assert result.assignments["country"] == (("country_US", 3333),)  # a fraction of a bp drops below 1
 
 
@@ -124,16 +128,16 @@ def test_taxonomy_truncates_to_basis_points_and_never_scales_up():
     ("0.4", "0.3", "country_US"),
 ])
 def test_taxonomy_takes_the_fallback_only_below_5000_bp_when_it_covers_more(primary, fallback, winner):
-    result = _taxonomy({"f": _fund(["1", "A", primary, "United States", "", ""])},
-                       {"f": {"ff_regions": [["DE", fallback]]}}, "f")
+    result = _taxonomy({"f": _fund(["1", "A", primary, "United States", "", ""],
+                                   ff_regions=[["DE", fallback]])}, "f")
     assert result.assignments["country"][0][0] == winner
     assert result.fallback == (("country",) if winner == "country_DE" else ())
 
 
 def test_taxonomy_decides_the_fallback_per_attribute():
     result = _taxonomy({"f": _fund(["1", "A", "0.6", "United States", "", ""],
-                                    ["2", "B", "0.4", "", "IT", ""])},
-                       {"f": {"ff_regions": [["DE", "1"]], "ff_sectors": [["Health Care", "1"]]}}, "f")
+                                    ["2", "B", "0.4", "", "IT", ""],
+                                    ff_regions=[["DE", "1"]], ff_sectors=[["Health Care", "1"]])}, "f")
     # country coverage is above half (primary), sector coverage below it (fallback)
     assert result.assignments["country"] == (("country_US", 6000),)
     assert result.assignments["sector"] == (("35", 10000),)
@@ -141,7 +145,7 @@ def test_taxonomy_decides_the_fallback_per_attribute():
 
 
 def test_taxonomy_uses_the_fallback_lines_a_fund_without_a_list_carries():
-    result = _taxonomy({}, {"f": {"ff_regions": [["DE", "0.9"]], "ff_sectors": [["Banking", "0.9"]]}}, "f")
+    result = _taxonomy({"f": _fund(ff_regions=[["DE", "0.9"]], ff_sectors=[["Banking", "0.9"]])}, "f")
     assert result.assignments["country"] == (("country_DE", 9000),)
     assert result.assignments["sector"] == (("40", 9000),)  # Banking is a corporate bond sector: Financials
     assert result.fallback == ("country", "sector")
@@ -149,8 +153,8 @@ def test_taxonomy_uses_the_fallback_lines_a_fund_without_a_list_carries():
 
 # ── display ──────────────────────────────────────────────────────────────────
 
-def _display(funds, status, positions, attribute="country"):
-    prepared = _prepare(funds, status)
+def _display(funds, positions, attribute="country"):
+    prepared = _prepare(funds)
     return exposure.display(prepared, [(p["id"], p["value"]) for p in positions], attribute=attribute)
 
 
@@ -158,7 +162,7 @@ def test_display_keeps_spellings_distinct_filters_deliberate_and_scales_overweig
     positions = [{"id": "a", "value": D(50)}, {"id": "b", "value": D(50)}]
     funds = {"a": _fund(["1", "X", "0.8", "United States", "IT", ""], ["2", "Y", "0.4", "US", "IT", ""]),
              "b": _fund(["3", "Z", "0.5", "Cash", "Other", ""])}
-    shown, unknown = _display(funds, {}, positions)
+    shown, unknown = _display(funds, positions)
     # United States is not US on the page; b's Cash is a deliberate non-category and stays unassigned.
     assert shown == (("United States", D(50) * D("0.8") / D("1.2") / D(100)),
                      ("US", D(50) * D("0.4") / D("1.2") / D(100)))
@@ -173,8 +177,8 @@ def test_display_keeps_spellings_distinct_filters_deliberate_and_scales_overweig
 ])
 def test_display_takes_the_fallback_only_below_half_coverage(primary, fallback, winner):
     positions = [{"id": "f", "value": D(100)}]
-    shown, unknown = _display({"f": _fund(["1", "A", primary, winner if winner == "DE" else "DE", "", ""])},
-                              {"f": {"ff_regions": [["US", fallback]]}}, positions)
+    shown, unknown = _display({"f": _fund(["1", "A", primary, winner if winner == "DE" else "DE", "", ""],
+                                           ff_regions=[["US", fallback]])}, positions)
     if winner == "DE":
         assert shown == (("DE", D(primary)),) and unknown == 1 - D(primary)
     else:
@@ -185,7 +189,7 @@ def test_display_drops_non_positive_weights_and_leaves_direct_holdings_unassigne
     positions = [{"id": "f", "value": D(80)}, {"id": "direct", "value": D(20)}]
     funds = {"f": _fund(["1", "A", "0.5", "DE", "", ""], ["2", "B", "-0.5", "FR", "", ""],
                         ["3", "C", "0", "IT", "", ""])}
-    shown, unknown = _display(funds, {}, positions)
+    shown, unknown = _display(funds, positions)
     assert shown == (("DE", D("0.4")),)
     assert unknown == D("0.6")
 
@@ -194,13 +198,13 @@ def test_display_uses_breakdowns_and_inferred_countries_like_taxonomy_writing():
     positions = [{"id": "a", "value": D(50)}, {"id": "b", "value": D(50)}]
     funds = {"a": _fund(["1", "Example Inc", "0.8", "", "IT", ""]),
              "b": _fund(["2", "Example Inc.", "0.5", "US", "IT", ""])}
-    status = {"a": {"regions": [["DE", "0.75"]]}, "b": {}}
-    shown, _ = _display(funds, status, positions)
+    funds["a"] = _fund(["1", "Example Inc", "0.8", "", "IT", ""], breakdown=[["DE", "0.75"]])
+    shown, _ = _display(funds, positions)
     assert dict(shown) == {"DE": D("0.375"), "US": D("0.25")}  # a follows its breakdown, b names US itself
 
 
 def test_display_with_no_positions_assigns_nothing():
-    assert _display({}, {}, []) == ((), D(0))
+    assert _display({}, []) == ((), D(0))
 
 
 # ── findings ─────────────────────────────────────────────────────────────────

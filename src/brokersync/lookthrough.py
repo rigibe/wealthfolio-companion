@@ -26,8 +26,9 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree
 
-from . import acquisition, costs, exposure, firds, meta_keys, xray
-from .acquisition import UCITS_ISSUERS, NoSource, SourceError, constituent_key
+from . import acquisition, costs, exposure, firds, fund_snapshot, meta_keys, xray
+from .acquisition import NoSource, SourceError, constituent_key
+from .fund_snapshot import FundSnapshot
 from .logos import isin_of
 from .model import when
 from .state import State, now
@@ -119,22 +120,8 @@ MAX_COLUMN = 16384  # Excel's last column, XFD
 REFRESH_DAYS = 0.75  # daily: the timer runs once a day, so the next day's run must find a list due
 NONE_DAYS = 30  # an ISIN no source knows is asked again after this
 TER_DAYS = 30  # Finanzfluss is asked for a fund's TER again after this
-# Only while the fund finder is down: product ids confirmed by another project's live check (dmxch/openfolio,
-# 2026-06). Never a guess - a wrong id can be another fund's list.
-ISHARES = {
-    "IE00B4L5Y983": ("251882", "ishares-msci-world-ucits-etf-acc-fund"),
-    "IE00BKM4GZ66": ("264659", "ishares-msci-emerging-markets-imi-ucits-etf"),
-}
-
-
-# L&G: a fund's daily holdings CSV ("Fundholdings.csv") keeps its document id; the user saves its address once.
-LGIM_DOC = re.compile(r"^https://fundcentres\.(?:lgim|landg)\.com/srp/documents-id/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
-                      r"[0-9a-f]{4}-[0-9a-f]{12}/[A-Za-z0-9._-]{1,80}$")
-
-
-def lgim_doc(url: str) -> bool:
-    return bool(LGIM_DOC.match(url.strip()))
-
+# The shipped ISIN lists that tell the issuer (``fund_snapshot.ISHARES``, acquisition's ``KNOWN``/``PRODUCTS``)
+# live with the snapshot/acquisition now; the L&G saved-page shape (``fund_snapshot.lgim_doc``) with it too.
 
 def xlsx_rows(data: bytes) -> list[list[str]]:
     """The first sheet of an XLSX as rows of text - enough for a holdings export, no styles or formulas."""
@@ -270,51 +257,12 @@ class Result:
     errors: list[str] = field(default_factory=list)
 
 
-def status(state: State, asset_id: str) -> dict:
-    """Where an asset's holdings come from: {status: ok|upload|none|error, source, url, at, error, lines}."""
-    return json.loads(state.meta(meta_keys.FUND(asset_id)) or "{}")
-
-
-def set_status(state: State, asset_id: str, **values) -> None:
-    state.set_meta(meta_keys.FUND(asset_id), json.dumps({**status(state, asset_id), **values, "at": now()}))
-
-
 def _days(at: str | None) -> float:
     return (datetime.now(UTC) - datetime.fromisoformat(at)).total_seconds() / 86400 if at else 1e9
 
 
-# Issuers recognized from the fund's name in Wealthfolio.
-ISSUERS = {"iShares": r"\bishares\b", "SPDR": r"\bspdr\b|state street", "Xtrackers": r"x-?trackers",
-           "Amundi": r"\bamundi\b|\blyxor\b", "Invesco": r"\binvesco\b", "Vanguard": r"\bvanguard\b",
-           "L&G": r"\bl ?& ?g\b|legal ?& ?general", "VanEck": r"\bvan ?eck\b", "WisdomTree": r"wisdom ?tree",
-           "HSBC": r"\bhsbc\b", "UBS": r"\bubs\b", "Franklin": r"\bfranklin\b",
-           "J.P. Morgan": r"\bjpm\b|j\.? ?p\.? ?morgan", "Fidelity": r"\bfidelity\b", "Global X": r"\bglobal ?x\b",
-           "Deka": r"\bdeka\b", "First Trust": r"first trust", "ARK": r"\bark\b|\brize\b",
-           "BNP Paribas": r"\bbnp\b",
-           "HANetf": r"\bhan-?etf\b|future of defence|\bemqq\b"}
-FUND_NAME = re.compile(r"\b(?:etf|ucits|fonds|fund|index|msci|ftse|s&p ?500|stoxx|nasdaq)\b", re.I)
-
-
-def issuer(position: dict, st: dict) -> str:
-    """The fund's issuer, as far as we can tell: the source of its list, a saved iShares page, else its name."""
-    if st.get("source") and st["source"] != "Upload":
-        return st["source"]
-    if st.get("url"):
-        return "L&G" if lgim_doc(st["url"]) else "iShares"
-    return (next((k for k, pattern in ISSUERS.items() if re.search(pattern, position["name"], re.I)), "")
-            or ("iShares" if position.get("isin") in acquisition.KNOWN or position.get("isin") in ISHARES else "")
-            or next((k for k, ids in acquisition.PRODUCTS.items() if position.get("isin") in ids), ""))
-
-
-def is_fund(position: dict, st: dict) -> bool:
-    """A fund rather than a stock: it has a list, or its name says so (ETF, UCITS, an index or an issuer)."""
-    return bool(st.get("source") or st.get("url") or issuer(position, st) or FUND_NAME.search(position["name"]))
-
-
-def is_ishares(position: dict, st: dict) -> bool:
-    return issuer(position, st) == "iShares"
-
-
+# The per-position facts (issuer, fund-ness, TER, missing-list reason, constituents) and the status
+# recording of a pass live in ``fund_snapshot`` now - ``FundSnapshot(state, depot)`` is the one home.
 def update(state: State, depot: Depot, sources: acquisition.Pass, *, force: bool = False, budget: float = BUDGET,
            only: str = "") -> Result:
     """Fetch due holdings; uploaded files are kept. ``force`` ignores age, ``only`` selects one asset."""
@@ -327,58 +275,52 @@ def update(state: State, depot: Depot, sources: acquisition.Pass, *, force: bool
 
 def _update(state: State, depot: Depot, sources: acquisition.Pass, force: bool, deadline: float, only: str) -> Result:
     result = Result()
+    snapshot = FundSnapshot(state, depot)
     todo = [p for p in depot.positions if p["id"] == only] if only else depot.positions
     for n, p in enumerate(todo, 1):
         if time.monotonic() > deadline:  # the rest is due again next run
             log.info("look-through: time budget used up, the remaining funds next run")
             break
         state.set_meta(meta_keys.FUNDS_PROGRESS(), json.dumps({"n": n, "m": len(todo), "name": p["name"]}))
-        st = status(state, p["id"])
-        if st.get("status") == "upload":
+        fact = snapshot.facts(p["id"])
+        if fact.status == "upload":
             continue
-        due = {"ok": REFRESH_DAYS, "none": NONE_DAYS, "error": REFRESH_DAYS}.get(st.get("status", ""), 0)
-        if not force and _days(st.get("at")) < due:
+        due = {"ok": REFRESH_DAYS, "none": NONE_DAYS, "error": REFRESH_DAYS}.get(fact.status, 0)
+        if not force and _days(fact.checked_at) < due:
             continue
-        by = issuer(p, st)
         try:
             if not p["isin"]:
-                if not is_fund(p, st):
+                if not fact.is_fund:
                     continue
                 raise SourceError("Wealthfolio kennt keine ISIN zu diesem ETF. Lade die Positionsliste hoch.")
-            fetched = sources.fetch(p["isin"], by=by)
+            fetched = sources.fetch(p["isin"], by=fact.issuer)
         except NoSource:
-            if is_fund(p, st):
-                _failed(state, p, result, SourceError(_unknown(by, p["isin"])))
+            if fact.is_fund:
+                result.errors.append(f"{p['name']}: {snapshot.record_unknown_issuer(p['id'])}")
                 continue
-            set_status(state, p["id"], status="none", source="", error="")
+            snapshot.record_none(p["id"])
             result.none += 1
         except SourceError as e:
-            set_status(state, p["id"], status="error", error=str(e))
-            if is_fund(p, st):  # a stock the search couldn't check isn't shown, so it isn't counted either
+            snapshot.record_error(p["id"], str(e))
+            if fact.is_fund:  # a stock the search couldn't check isn't shown, so it isn't counted either
                 result.errors.append(f"{p['name']}: {e}")
         else:
-            state.set_fund(p["id"], p["name"], rows(fetched.constituents))
-            set_status(state, p["id"], status="ok", source=fetched.source, error="",
-                       lines=len(fetched.constituents), product=None, note=fetched.note,
-                       regions=[[fetched.fund_country, "1"]] if fetched.fund_country else [],
-                       **({"ter": str(fetched.ter), "ter_source": fetched.source, "ter_at": now()}
-                          if fetched.ter is not None else {}))
+            snapshot.record_fetch(p["id"], fetched)
             result.fetched += 1
-    _fill_ters(state, depot, sources, deadline, only, force)
+    _fill_ters(snapshot, sources, deadline, only, force)
     record(state, fetched=result.fetched, none=result.none, failed=len(result.errors),
            finder=sources.finder_error)
     return result
 
 
-def _fill_ters(state: State, depot: Depot, sources: acquisition.Pass, deadline: float, only: str, force: bool) -> None:
+def _fill_ters(snapshot: FundSnapshot, sources: acquisition.Pass, deadline: float, only: str, force: bool) -> None:
     """Every fund's Finanzfluss page, every ``TER_DAYS``: its TER where the issuer lists none (the user's own stays
     first), and its countries and industries - the last resort for Wealthfolio's taxonomies (``_write_asset``)."""
-    funds = state.funds()
-    for p in depot.positions:
-        st = status(state, p["id"])
-        if (only and p["id"] != only) or not p["isin"] or not (p["id"] in funds or is_fund(p, st)):
+    for p in snapshot.depot.positions:
+        fact = snapshot.facts(p["id"])
+        if (only and p["id"] != only) or not p["isin"] or not (fact.has_list or fact.is_fund):
             continue
-        if not force and _days(st.get("ter_asked")) < TER_DAYS:
+        if not force and _days(fact.ter_asked_at) < TER_DAYS:
             continue  # asked lately (with or without an answer)
         if time.monotonic() > deadline:
             break
@@ -388,26 +330,8 @@ def _fill_ters(state: State, depot: Depot, sources: acquisition.Pass, deadline: 
             log.info("look-through: nothing from Finanzfluss for %s: %s", p["isin"], e)
             continue
         # An empty answer (Finanzfluss changed its page?) never replaces what was read before (#134 D1).
-        found: dict = {k: ff[v] for k, v in (("ff_regions", "regions"), ("ff_sectors", "sectors")) if ff[v]}
-        if not found and ff["ter"] is None:
+        if snapshot.record_finanzfluss(p["id"], ff):
             log.warning("look-through: Finanzfluss' page for %s gave nothing - has its layout changed?", p["isin"])
-        if ff["ter"] is not None and not (st.get("ter") and st.get("ter_source") != "Finanzfluss"):
-            found |= {"ter": str(ff["ter"]), "ter_source": "Finanzfluss", "ter_at": now()}
-        set_status(state, p["id"], ter_asked=now(), **found)
-
-
-def _unknown(by: str, isin: str) -> str:
-    """Why a fund got no list: its issuer doesn't know the ISIN, or there is no source for its issuer yet."""
-    if by in UCITS_ISSUERS:
-        return f"{by}: Keine Positionsliste für {isin} gefunden. Lade sie unter „Einstellungen dieses ETFs“ hoch."
-    upload = " Lade seine Positionsliste unter „Einstellungen dieses ETFs“ hoch."
-    return (f"Für {by} gibt es keinen automatischen Abruf.{upload}" if by else
-            f"Der Anbieter dieses ETFs ist unbekannt - kein automatischer Abruf.{upload}")
-
-
-def _failed(state: State, p: dict, result: Result, e: SourceError) -> None:
-    set_status(state, p["id"], status="error", error=str(e))
-    result.errors.append(f"{p['name']}: {e}")
 
 
 def record(state: State, **values) -> None:
@@ -419,45 +343,30 @@ def last_pass(state: State) -> dict:
     return json.loads(state.meta(meta_keys.FUNDS_LAST()) or "{}")
 
 
-def ter(st: dict) -> tuple[Decimal | None, str]:
-    """A position's TER and where it is from: the user's own first, then the issuer's."""
-    for key, source in (("ter_manual", "manual"), ("ter", st.get("ter_source", ""))):
-        if st.get(key) not in (None, ""):
-            return Decimal(st[key]), source
-    return None, ""
-
-
 def model(saved: dict[str, str]) -> costs.Model:
     return costs.Model(*(Decimal(saved[k]) if saved.get(k) else None for k in ("fixed", "percent", "spread",
                                                                                 "custody")))
 
 
 def cost(state: State, depot: Depot, cfg) -> costs.DepotCost:
-    """The depot's costs from buy to sale, with the brokers' fee models (``Config.cost_models``)."""
+    """The depot's costs from buy to sale, with the brokers' fee models (``Config.cost_models``); each
+    position's TER is its snapshot fact's."""
+    snapshot = FundSnapshot(state, depot)
     broker = {a: key for key, b in cfg.brokers.items()
               for a in (b.cash_account_id, b.portfolio_account_id, b.savings_account_id) if a}
     positions = [costs.Position(p["id"], p["name"], p["value"], p["cost"], p.get("parts", {}),
-                                tuple(p.get("trades", ())), ter(status(state, p["id"]))[0]) for p in depot.positions]
+                                tuple(p.get("trades", ())), snapshot.facts(p["id"]).ter) for p in depot.positions]
     return costs.depot(positions, datetime.now(UTC).date(), broker,
                        {k: model(v) for k, v in cfg.cost_models.items()})
 
 
-def rows(lines: tuple[Constituent, ...]) -> list[list[str]]:
-    return [[c.key, c.name, str(c.weight), c.country, c.sector, c.currency] for c in lines]
+# Constituents as stored rows - the converter lives with the snapshot that records them.
+rows = fund_snapshot.rows
 
 
 def holdings(state: State, depot: Depot) -> list[xray.Holding]:
     """The depot for ``xray``: a position with a holdings list is a fund, any other one stock of its own."""
-    funds = state.funds()
-    out = []
-    for p in depot.positions:
-        f = funds.get(p["id"])
-        if f:
-            lines = tuple(Constituent(k, n, Decimal(w), co, se, cu) for k, n, w, co, se, cu in f["constituents"])
-            out.append(xray.Holding(p["id"], p["name"], p["value"], lines))
-        else:
-            out.append(xray.stock(p["id"], p["isin"] or p["id"], p["name"], p["value"], currency=p["currency"]))
-    return xray.unify(out)
+    return FundSnapshot(state, depot).holdings()
 
 
 def limits(saved: dict[str, str]) -> dict[str, Decimal]:
@@ -525,20 +434,20 @@ def write_taxonomies(state: State, wf, depot: Depot) -> Written:
     not written again."""
     result, unmatched, deliberate = Written(), set[str](), set[str]()
     categories = {attr: _names(wf.taxonomy_categories(tax), counts) for tax, attr, counts in TAXONOMIES}
-    funds = state.funds()
-    by_asset = {p["id"]: status(state, p["id"]) for p in depot.positions}
-    prepared = exposure.prepare(funds, by_asset)  # country inference and breakdowns, once for the pass
+    snapshot = FundSnapshot(state, depot)
+    prepared = snapshot.prepared()  # country inference and breakdowns, once for the pass
     for p in depot.positions:
+        fact = snapshot.facts(p["id"])
         fund = prepared.fund(p["id"])
-        if p["id"] not in funds and not (fund and (fund.fallback_country or fund.fallback_sector)):
+        if not fact.has_list and not (fund and (fund.fallback_country or fund.fallback_sector)):
             continue
         try:
             interpreted = exposure.taxonomy(prepared, p["id"], categories=categories)
             unmatched.update(interpreted.unmatched)
             deliberate.update(interpreted.deliberate)
             used = _write_asset(wf, p["id"], interpreted, result)
-            if used != by_asset[p["id"]].get("from_finanzfluss", []):
-                set_status(state, p["id"], from_finanzfluss=used)  # shown at the fund's card
+            if tuple(used) != fact.fallback_used:
+                snapshot.record_fallback_used(p["id"], used)  # shown at the fund's card
         except WealthfolioError:  # one fund Wealthfolio refuses never keeps the others out
             log.exception("look-through: countries and sectors of %s not written", p["id"])
     result.deliberate = sorted(deliberate)[:20]
@@ -614,6 +523,7 @@ def asset_classes(state: State, wf, depot: Depot, write: bool, lookup: bool = Fa
     that stays without asks ESMA's FIRDS (``firds_class``, the ISIN only). An asset with any asset class - the
     user's above all - is never touched."""
     known = {str(c.get("id")) for c in wf.taxonomy_categories(ASSET_CLASSES)} if write else set()
+    snapshot = FundSnapshot(state, depot)
     before = json.loads(state.meta(meta_keys.ASSET_CLASSES()) or "{}").get("named", {})
     missing, named, asking = [], {}, write and lookup
     for p in depot.positions:
@@ -623,7 +533,7 @@ def asset_classes(state: State, wf, depot: Depot, write: bool, lookup: bool = Fa
                     (before[p["id"]]["class"], "AUTO")]:
                 named[p["id"]] = before[p["id"]]  # still ours from the name: keep showing where it came from
             continue
-        cls = name_class(p["name"]) if is_fund(p, status(state, p["id"])) else None
+        cls = name_class(p["name"]) if snapshot.facts(p["id"]).is_fund else None
         origin = "name"
         if cls is None and asking and p["isin"]:
             try:

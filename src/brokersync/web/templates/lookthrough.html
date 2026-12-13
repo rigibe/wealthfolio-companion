@@ -92,26 +92,26 @@
 {% if etfs %}
 <div class="card"><details class="panel"{% if full %} open{% endif %}><summary><h2>{{ _("ETFs ({n})", n=etfs | length) }}</h2></summary>
 {{ cost_summary() }}
-{% for p in etfs %}{% set f = funds.get(p.id) %}{% set st = status[p.id] %}{% set lines = largest.get(p.id, []) %}{% set by = issuers[p.id] %}
+{% for p in etfs %}{% set fact = facts[p.id] %}{% set lines = largest.get(p.id, []) %}{% set by = issuers[p.id] %}
 <section class="fund" id="fund-{{ loop.index }}"><details class="panel"{% if full == p.id %} open{% endif %}><summary><h3>{{ p.name }}</h3>
-  <span class="muted">{{ p.isin or _("ohne ISIN") }} · {{ p.value | money }} EUR ({{ pct(p.value / total) }}){% if f %} · {{ _("{n} Positionen von {source}, Stand {when}", n=lines | length, source=st.source or by or "iShares", when=f.at | local) }}{% else %} · {{ _("noch keine Positionsliste") }}{% endif %}{% set t = ters[p.id] %}{% if t[0] is not none %} · {{ _("TER") }} {{ pct(t[0]) }}{% if t[1] == "manual" %} ({{ _("von Hand") }}){% endif %}{% endif %}{% if st.status == "error" %} · <span class="error">{{ _("Abruf fehlgeschlagen") }}</span>{% endif %}</span></summary>
+  <span class="muted">{{ p.isin or _("ohne ISIN") }} · {{ p.value | money }} EUR ({{ pct(p.value / total) }}){% if fact.has_list %} · {{ _("{n} Positionen von {source}, Stand {when}", n=lines | length, source=fact.source or by or "iShares", when=fact.fetched_at | local) }}{% else %} · {{ _("noch keine Positionsliste") }}{% endif %}{% set t = ters[p.id] %}{% if t[0] is not none %} · {{ _("TER") }} {{ pct(t[0]) }}{% if t[1] == "manual" %} ({{ _("von Hand") }}){% endif %}{% endif %}{% if fact.status == "error" %} · <span class="error">{{ _("Abruf fehlgeschlagen") }}</span>{% endif %}</span></summary>
   {% if p.isin %}<p><a href="https://www.finanzfluss.de/informer/etf/{{ p.isin | lower | urlencode }}/" target="_blank" rel="noopener noreferrer">{{ _("{name} bei Finanzfluss ansehen", name=p.name) }}</a></p>{% endif %}
   {% set kc = cost_by.get(p.id) %}{% if kc %}<p class="muted">{{ _("Kosten bisher {so_far} EUR (Ordergebühren {fees}, Spread {spread}, laufend {running}, Depotgebühr {custody})", so_far=kc.so_far | money, fees=kc.fees | money, spread=kc.spread | money, running=(kc.running | money if kc.running is not none else "–"), custody=kc.custody | money) }} · {% if kc.yearly is not none %}{{ _("{yearly} EUR im Jahr", yearly=kc.yearly | money) }}{% else %}{{ _("Kosten im Jahr unbekannt") }}{% endif %}{% if kc.rate is not none %} · {{ _("Kostenquote {rate}", rate=pct(kc.rate)) }}{% endif %}</p>{% endif %}
-  {% if f and st.note == "swap" %}<p class="muted">{{ _("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung er liefert.") }}</p>{% endif %}
-  {% if f and st.note == "fund_holdings" %}<p class="muted">{{ _("Diese Liste enthält die Positionen des Fonds. Bei synthetischen ETFs kann sie den Wertpapierkorb statt des abgebildeten Index zeigen.") }}</p>{% endif %}
-  {% if st.status == "error" %}<p class="error" role="alert">{{ _("Abruf fehlgeschlagen {when}: {error}", when=st.at | local, error=st.error | redact) }}</p>{% endif %}
+  {% if fact.has_list and fact.note == "swap" %}<p class="muted">{{ _("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung er liefert.") }}</p>{% endif %}
+  {% if fact.has_list and fact.note == "fund_holdings" %}<p class="muted">{{ _("Diese Liste enthält die Positionen des Fonds. Bei synthetischen ETFs kann sie den Wertpapierkorb statt des abgebildeten Index zeigen.") }}</p>{% endif %}
+  {% if fact.status == "error" %}<p class="error" role="alert">{{ _("Abruf fehlgeschlagen {when}: {error}", when=fact.checked_at | local, error=fact.last_error | redact) }}</p>{% endif %}
   <form method="post" action="/lookthrough/fetch" class="actions"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}"><button class="secondary" {% if reading %}disabled{% endif %} aria-label="{{ _('Positionsliste von {name} jetzt abrufen', name=p.name) }}">{{ _("Jetzt abrufen") }}</button></form>
-  {% if f %}
+  {% if fact.has_list %}
   <div class="table compact holdings"><table>
     <caption class="sr-only">{{ _("Positionen von {name}", name=p.name) }}</caption>
             <thead><tr><th scope="col">{{ _("Aktie") }}</th>{% if countries[p.id] %}<th scope="col">{{ _("Land") }}</th>{% endif %}<th scope="col">{{ _("Gewicht im ETF") }}</th><th scope="col">{{ _("Wert in deinem Depot (EUR)") }}</th></tr></thead>
     <tbody>{{ fund_rows(lines if full == p.id else lines[:top], p.value, countries[p.id]) }}</tbody></table></div>
   {% if lines | length > top %}<p>{% if full == p.id %}<a href="/lookthrough#fund-{{ loop.index }}">{{ _("Nur die größten {n} zeigen", n=top) }}</a>{% else %}<a href="/lookthrough?fund={{ p.id | urlencode }}#fund-{{ loop.index }}">{{ _("Alle {n} Positionen von {name} zeigen", n=lines | length, name=p.name) }}</a>{% endif %}</p>{% endif %}
   {% endif %}
-  <details{% if not f %} open{% endif %}><summary>{{ _("Einstellungen dieses ETFs") }}</summary>
+  <details{% if not fact.has_list %} open{% endif %}><summary>{{ _("Einstellungen dieses ETFs") }}</summary>
     <form method="post" action="/lookthrough/ter" class="inline-form">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="asset_id" value="{{ p.id }}">
-            <label>{{ _("Laufende Kosten (TER, % im Jahr) für {name}, leer: vom Anbieter", name=p.name) }} <input type="text" name="ter" inputmode="decimal" maxlength="10" value="{{ typed(st.ter_manual, true) }}"></label>
+            <label>{{ _("Laufende Kosten (TER, % im Jahr) für {name}, leer: vom Anbieter", name=p.name) }} <input type="text" name="ter" inputmode="decimal" maxlength="10" value="{{ typed(manual_ter[p.id], true) }}"></label>
             <div class="actions"><button class="secondary">{{ _("Speichern") }}</button></div>
           </form>
     <p>{{ _("Lade die Positionsliste von der Seite des ETFs herunter (CSV oder Excel) und hier hoch. Sie gilt, bis du eine neue hochlädst.") }}</p>

@@ -34,6 +34,7 @@ from . import (
     appearance,
     coverage,
     crypto,
+    fund_snapshot,
     lookthrough,
     meta_keys,
     retired,
@@ -350,9 +351,10 @@ class Syncer:
                 self._write_xray_addon(wf, depot, cfg)
             if not depot.positions and not depot.cash:  # Wealthfolio answered nothing: keep what was notified
                 return result
-            if not self.state.funds():  # no list yet: every ETF would count as one stock, a false alarm
+            snapshot = fund_snapshot.FundSnapshot(self.state, depot)
+            if not snapshot.any_funds:  # no list yet: every ETF would count as one stock, a false alarm
                 return result
-            found = xray.findings(lookthrough.holdings(self.state, depot), lookthrough.limits(cfg.xray_limits),
+            found = xray.findings(snapshot.holdings(), lookthrough.limits(cfg.xray_limits),
                                   depot.base, depot.cash, lookthrough.cost(self.state, depot, cfg).rate)
             new = lookthrough.new_risks(self.state, found)
             if new:

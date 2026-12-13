@@ -13,8 +13,9 @@ deliberate non-categories) live here, with the interpretations that use them:
 - ``findings_groups`` is the raw policy of the X-Ray risk findings: unified Exposure rows grouped by their
   stripped country/sector name, with no inference, fallback, filtering or scaling.
 
-Pure computation: no state access and no Wealthfolio client. Callers pass the stored fund facts, depot
-position values or exposure rows, and the category ids fetched from Wealthfolio.
+Pure computation: no state access and no Wealthfolio client. Callers pass the fund snapshot's facts
+(``FundInput`` per fund), depot position values or exposure rows, and the category ids fetched from
+Wealthfolio.
 """
 
 import re
@@ -160,31 +161,34 @@ class Prepared:
         return self._funds.get(asset_id)
 
 
-def _fallback_pairs(status: Mapping, key: str) -> tuple[tuple[str, Decimal], ...]:
-    return tuple((str(name), Decimal(str(weight))) for name, weight in status.get(key) or [])
+@dataclass(frozen=True)
+class FundInput:
+    """One fund's facts as preparation receives them: its lines as supplied, the issuer's own country
+    breakdown beside them, and the Finanzfluss fallback breakdowns (country and sector) as weights.
+    The fund snapshot supplies these; who stored what is not this module's concern."""
+    lines: tuple[tuple[str, ...], ...]  # [key, name, weight, country, sector, currency]
+    issuer_breakdown: tuple[tuple[str, str], ...] = ()  # (country, weight)
+    fallback_country: tuple[tuple[str, Decimal], ...] = ()
+    fallback_sector: tuple[tuple[str, Decimal], ...] = ()
 
 
-def prepare(funds: Mapping[str, Mapping], status: Mapping[str, Mapping]) -> Prepared:
-    """Prepare the stored fund facts once for a pass.
+def prepare(funds: Mapping[str, FundInput]) -> Prepared:
+    """Prepare the funds' facts once for a pass.
 
-    ``funds`` is the stored shape ``{asset id: {"constituents": [[key, name, weight, country, sector,
-    currency], ...]}}`` and ``status`` the stored per-fund status (its ``regions`` issuer breakdown and
-    ``ff_regions``/``ff_sectors`` Finanzfluss breakdowns). A line without a country takes the one another
-    fund's issuer names for the same company (last named wins); a fund whose issuer gives its own country
-    breakdown has every line's country replaced by it, the breakdown rows appended as lines of their own.
+    A line without a country takes the one another fund's issuer names for the same company (last named
+    wins); a fund whose issuer gives its own country breakdown has every line's country replaced by it,
+    the breakdown rows appended as lines of their own.
     """
-    known = {plain(line[1]): line[3] for fund in funds.values() for line in fund["constituents"] if line[3]}
+    known = {plain(line[1]): line[3] for fund in funds.values() for line in fund.lines if line[3]}
     prepared: dict[str, PreparedFund] = {}
-    for asset_id in [*funds, *(asset_id for asset_id in status if asset_id not in funds)]:
-        st = status.get(asset_id) or {}
-        constituents = funds[asset_id]["constituents"] if asset_id in funds else []
-        if breakdown := st.get("regions"):
-            lines = [(*line[:3], "", *line[4:]) for line in constituents]
+    for asset_id, fund in funds.items():
+        if breakdown := fund.issuer_breakdown:
+            lines = [(*line[:3], "", *line[4:]) for line in fund.lines]
             lines += [("", "", str(weight), str(code), "", "") for code, weight in breakdown]
         else:
-            lines = [(*line[:3], line[3] or known.get(plain(line[1]), ""), *line[4:]) for line in constituents]
+            lines = [(*line[:3], line[3] or known.get(plain(line[1]), ""), *line[4:]) for line in fund.lines]
         prepared[asset_id] = PreparedFund(tuple(tuple(str(cell) for cell in line) for line in lines),
-                                          _fallback_pairs(st, "ff_regions"), _fallback_pairs(st, "ff_sectors"))
+                                          fund.fallback_country, fund.fallback_sector)
     return Prepared(prepared)
 
 

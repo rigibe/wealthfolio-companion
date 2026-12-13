@@ -21,8 +21,8 @@ from fastapi.responses import HTMLResponse
 
 from ... import assets as assets_mod
 from ... import config as config_mod
+from ... import fund_snapshot, meta_keys, xray_addon
 from ... import logos as logos_mod
-from ... import lookthrough, meta_keys, xray_addon
 from ... import reset as reset_mod
 from ...sync import AlreadyRunning, run_lock
 from ...wealthfolio import WealthfolioError
@@ -127,23 +127,23 @@ def _taxonomy_coverage(current: list[dict] | None, tax: str) -> float | None:
 def _taxonomies(request: Request, ctx: AppContext, c: config_mod.Config) -> dict:
     funds = []
     assignments = {}
-    stored = ctx.state.funds()
+    snapshot = fund_snapshot.FundSnapshot(ctx.state, ctx.depot)
+    stored = snapshot.stored()
     if stored:
         try:
             with ctx.wf_client(c) as wf:
-                for asset_id in stored:
+                for fact in stored:
                     try:
-                        assignments[asset_id] = wf.asset_assignments(asset_id)
+                        assignments[fact.asset_id] = wf.asset_assignments(fact.asset_id)
                     except WealthfolioError:
                         log.warning("Could not read taxonomy assignments for a fund")
         except WealthfolioError:
             log.warning("Could not connect to Wealthfolio for taxonomy coverage")
-    for asset_id, f in sorted(stored.items(), key=lambda kv: kv[1]["name"].lower()):
-        st = lookthrough.status(ctx.state, asset_id)
-        ff = st.get("from_finanzfluss") or []
-        countries = "finanzfluss" if "regions" in ff else ("breakdown" if st.get("regions") else "lines")
-        current = assignments.get(asset_id)
-        funds.append({"name": f["name"], "issuer": lookthrough.issuer({"name": f["name"]}, st), "countries": countries,
+    for fact in sorted(stored, key=lambda f: (f.listed_name or f.name).lower()):
+        ff = list(fact.fallback_used)
+        countries = "finanzfluss" if "regions" in ff else ("breakdown" if fact.issuer_breakdown else "lines")
+        current = assignments.get(fact.asset_id)
+        funds.append({"name": fact.listed_name or fact.name, "issuer": fact.issuer, "countries": countries,
                       "sectors": "finanzfluss" if any(t != "regions" for t in ff) else "lines",
                       "countries_coverage": _taxonomy_coverage(current, "regions"),
                       "sectors_coverage": _taxonomy_coverage(current, "industries_gics")})

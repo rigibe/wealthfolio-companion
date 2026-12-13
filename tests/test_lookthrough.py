@@ -66,6 +66,7 @@ import httpx  # noqa: E402
 from brokersync import config as config_mod  # noqa: E402
 from brokersync import costs, lookthrough, meta_keys  # noqa: E402
 from brokersync.acquisition import NoSource, Pass  # noqa: E402
+from brokersync.fund_snapshot import FundSnapshot  # noqa: E402
 from brokersync.lookthrough import Depot, SourceError, parse_file  # noqa: E402
 from brokersync.state import State  # noqa: E402
 
@@ -164,13 +165,13 @@ def search(hits) -> Pass:
     return Pass(transport=httpx.MockTransport(answer))
 
 
-def test_update_fetches_what_is_due_keeps_uploads_and_remembers_funds_without_source(tmp_path):
+def test_update_fetches_what_is_due_keeps_uploads_and_remembers_funds_without_source(tmp_path, seed_fund):
     state = State(tmp_path)
     depot = Depot(positions=[
         {"id": "a-world", "isin": "IE00B4L5Y983", "name": "iShares World", "currency": "EUR", "value": D(100)},
         {"id": "a-stock", "isin": "US0378331005", "name": "Stock", "currency": "USD", "value": D(50)},
         {"id": "a-own", "isin": "IE00BJ0KDQ92", "name": "Own", "currency": "EUR", "value": D(10)}])
-    lookthrough.set_status(state, "a-own", status="upload")
+    seed_fund(state, "a-own", status="upload")
     calls = []
 
     def answer(request):
@@ -180,7 +181,7 @@ def test_update_fetches_what_is_due_keeps_uploads_and_remembers_funds_without_so
     r = lookthrough.update(state, depot, sources(answer))
     assert (r.fetched, r.none, r.errors) == (1, 1, [])
     assert state.funds()["a-world"]["name"] == "iShares World" and "a-own" not in state.funds()
-    assert lookthrough.status(state, "a-stock")["status"] == "none"
+    assert FundSnapshot(state, depot).facts("a-stock").status == "none"
     calls.clear()
     assert lookthrough.update(state, depot, sources(answer)).fetched == 0 and calls == []  # nothing due
     assert lookthrough.update(state, depot, sources(answer), force=True).fetched == 1
@@ -233,14 +234,14 @@ FUND_LINES = [["US0000000002", "A", "0.5", "USA", "Information Technology", "USD
               ["XX0000000001", "C", "0.15", "Narnia", "Software & Services", "EUR"]]
 
 
-def test_risk_findings_use_constituents_not_fund_breakdowns_or_fallbacks(tmp_path):
+def test_risk_findings_use_constituents_not_fund_breakdowns_or_fallbacks(tmp_path, seed_fund):
     from brokersync import xray
 
     state = State(tmp_path)
     state.set_fund("a", "Fund A", [["~A", "Example Inc", "0.6", "", "IT", ""],
                                   ["~B", "Other", "0.2", "US", "", ""]])
     state.set_fund("b", "Fund B", [["US0000000002", "Example Inc.", "0.8", "DE", "Health", ""]])
-    lookthrough.set_status(state, "a", regions=[["FR", "1"]], ff_sectors=[["Tech", "1"]])
+    seed_fund(state, "a", issuer_breakdown=[["FR", "1"]], finanzfluss_sectors=[["Tech", "1"]])
     depot = Depot(positions=[{"id": "a", "isin": "", "name": "A", "currency": "EUR", "value": D(50)},
                              {"id": "b", "isin": "", "name": "B", "currency": "EUR", "value": D(25)},
                              {"id": "direct", "isin": "", "name": "Direct", "currency": "EUR", "value": D(25)}])
@@ -306,11 +307,11 @@ def test_taxonomies_ignore_names_that_normalize_to_empty(tmp_path):
     assert fake.assignments == []
 
 
-def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_path):
+def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_path, seed_fund):
     state = State(tmp_path)
     state.set_fund("a", "Fund", [["1", "A", "0.5", "USA", "IT", ""],
                                  ["2", "B", "0.3", "", "", ""]])
-    lookthrough.set_status(state, "a", ff_regions=[["DE", "0.9"]], ff_sectors=[["Industrials", "0.9"]])
+    seed_fund(state, "a", finanzfluss_regions=[["DE", "0.9"]], finanzfluss_sectors=[["Industrials", "0.9"]])
     depot = Depot(positions=[{"id": "a", "isin": "", "name": "Fund", "currency": "EUR", "value": D(1)}])
     fake, wf = _wf()
     fake.assignments.append({"id": "user", "assetId": "a", "taxonomyId": "industries_gics",
@@ -320,7 +321,7 @@ def test_taxonomy_fallback_threshold_and_manual_assignment_are_independent(tmp_p
     assert (result.written, result.manual) == (1, 1)
     assert {(a["taxonomyId"], a["categoryId"], a["weight"], a["source"]) for a in fake.assignments} == {
         ("regions", "country_US", 5000, "BROKERSYNC"), ("industries_gics", "20", 10000, "MANUAL")}
-    assert lookthrough.status(state, "a").get("from_finanzfluss", []) == []
+    assert FundSnapshot(state, depot).facts("a").fallback_used == ()
 
 
 def test_a_run_writes_the_taxonomies_when_turned_on(tmp_path):
@@ -358,10 +359,11 @@ def test_the_fund_finder_gives_the_ter_and_a_fetch_keeps_it_with_its_source(tmp_
         return httpx.Response(404)
 
     lookthrough.update(state, depot, Pass(transport=httpx.MockTransport(answer)))
-    st = lookthrough.status(state, "a")
-    assert lookthrough.ter(st) == (D("0.002"), "iShares") and st["ter_at"]
-    lookthrough.set_status(state, "a", ter_manual="0.001")
-    assert lookthrough.ter(lookthrough.status(state, "a")) == (D("0.001"), "manual")  # the user's first
+    fact = FundSnapshot(state, depot).facts("a")
+    assert (fact.ter, fact.ter_source) == (D("0.002"), "iShares") and fact.checked_at
+    FundSnapshot(state, depot).set_manual_ter("a", D("0.001"))
+    fact = FundSnapshot(state, depot).facts("a")
+    assert (fact.ter, fact.ter_source) == (D("0.001"), "manual")  # the user's first
 
 
 def test_the_depot_reads_each_positions_trades_from_wealthfolio(tmp_path):
@@ -480,10 +482,11 @@ def test_an_ishares_fund_without_a_list_gets_its_reason_and_the_pass_is_recorded
         {"id": "a-stock", "isin": "US0378331005", "name": "Apple", "currency": "USD", "value": D(6)}])
     r = lookthrough.update(state, depot, sources(lambda req: httpx.Response(404)))
     assert (r.fetched, r.none, len(r.errors)) == (0, 1, 3)
-    assert "Keine Positionsliste für IE00B5BMR087" in lookthrough.status(state, "a-unknown")["error"]
-    assert "keine ISIN" in lookthrough.status(state, "a-noisin")["error"]
-    assert "Vanguard: Keine Positionsliste für IE00BK5BQT80" in lookthrough.status(state, "a-other")["error"]
-    assert lookthrough.status(state, "a-stock")["status"] == "none"  # a stock is no fund: no error
+    snap = FundSnapshot(state, depot)
+    assert "Keine Positionsliste für IE00B5BMR087" in snap.facts("a-unknown").missing_reason
+    assert "keine ISIN" in snap.facts("a-noisin").missing_reason
+    assert "Vanguard: Keine Positionsliste für IE00BK5BQT80" in snap.facts("a-other").missing_reason
+    assert FundSnapshot(state, depot).facts("a-stock").status == "none"  # a stock is no fund: no error
     assert lookthrough.last_pass(state) | {"at": ""} == {"fetched": 0, "none": 1, "failed": 3, "finder": "", "at": ""}
 
 
@@ -550,35 +553,22 @@ def test_vanguard_identifier_list_is_read_in_batches():
     assert asked == [1000] * 10
 
 
-def test_the_issuer_comes_from_the_name_and_a_stock_is_no_fund():
-    def p(name):
-        return {"name": name}
-    assert lookthrough.issuer(p("State Street SPDR S&P 500 UCITS ETF"), {}) == "SPDR"
-    assert lookthrough.issuer(p("Xtrackers NASDAQ 100 UCITS ETF 1C"), {}) == "Xtrackers"
-    assert lookthrough.issuer(p("L&G Cyber Security UCITS ETF"), {}) == "L&G"
-    assert lookthrough.issuer(p("Vanguard FTSE All-World High Dividend Yield"), {}) == "Vanguard"
-    assert lookthrough.issuer(p("Lyxor Core MSCI World"), {}) == "Amundi"
-    assert lookthrough.issuer(p("Some fund"), {"url": "https://www.ishares.com/x"}) == "iShares"
-    assert not lookthrough.is_fund(p("Allianz SE"), {}) and not lookthrough.is_fund(p("Mercedes-Benz Group AG"), {})
-    assert lookthrough.is_fund(p("Unknown Issuer MSCI World UCITS ETF"), {})
-    assert lookthrough.issuer(p("Unknown Issuer MSCI World UCITS ETF"), {}) == ""
-
-
 LGIM_URL = "https://fundcentres.lgim.com/srp/documents-id/00000000-0000-4000-8000-000000000000/Fundholdings.csv"
 
 
-def test_a_fund_without_the_issuers_ter_gets_finanzfluss_and_asks_again_only_after_a_month(tmp_path):
+def test_a_fund_without_the_issuers_ter_gets_finanzfluss_and_asks_again_only_after_a_month(tmp_path, seed_fund):
     state = State(tmp_path)
     depot = Depot(positions=[
         {"id": "a-ubs", "isin": "LU0000000000", "name": "UBS Example UCITS ETF", "currency": "EUR", "value": D(9)},
         {"id": "a-own", "isin": "IE0000000017", "name": "Example UCITS ETF", "currency": "EUR", "value": D(8)}])
-    lookthrough.set_status(state, "a-ubs", status="upload")
-    lookthrough.set_status(state, "a-own", status="upload", ter="0.002", ter_source="SPDR")
+    seed_fund(state, "a-ubs", status="upload")
+    seed_fund(state, "a-own", status="upload", ter="0.002", ter_source="SPDR")
     faq = '"text":"Der Example Fonds hat eine Gesamtkostenquote (TER) von 0,22%. Das bedeutet …"'
     s, asked = issuers({"finanzfluss.de/informer/etf/lu0000000000/": httpx.Response(200, text=faq)})
     lookthrough.update(state, depot, s)
-    assert lookthrough.ter(lookthrough.status(state, "a-ubs")) == (D("0.0022"), "Finanzfluss")
-    assert lookthrough.ter(lookthrough.status(state, "a-own")) == (D("0.002"), "SPDR")  # the issuer's stays
+    snap = FundSnapshot(state, depot)
+    assert (snap.facts("a-ubs").ter, snap.facts("a-ubs").ter_source) == (D("0.0022"), "Finanzfluss")
+    assert (snap.facts("a-own").ter, snap.facts("a-own").ter_source) == (D("0.002"), "SPDR")  # the issuer's stays
     assert sorted(asked) == ["https://www.finanzfluss.de/informer/etf/ie0000000017/",  # its breakdown
                              "https://www.finanzfluss.de/informer/etf/lu0000000000/"]
     asked.clear()
@@ -586,10 +576,11 @@ def test_a_fund_without_the_issuers_ter_gets_finanzfluss_and_asks_again_only_aft
     assert asked == []  # asked lately
 
 
-def test_a_fund_without_countries_takes_its_issuers_breakdown_else_the_country_other_funds_name(tmp_path):
+def test_a_fund_without_countries_takes_its_issuers_breakdown_else_the_country_other_funds_name(tmp_path,
+                                                                                                     seed_fund):
     state = State(tmp_path)
     state.set_fund("a-world", "World", [["~A", "APPLE INC", "0.5", "", "IT", "USD"]])  # iShares: no country
-    lookthrough.set_status(state, "a-world", regions=[["US", "0.7285"], ["DE", "0.0205"]])
+    seed_fund(state, "a-world", issuer_breakdown=[["US", "0.7285"], ["DE", "0.0205"]])
     state.set_fund("a-tech", "Tech", [["~A", "Apple Inc.", "0.6", "", "IT", "USD"],
                                      ["~X", "Unknown Corp", "0.4", "", "IT", "USD"]])
     state.set_fund("a-spdr", "S&P", [["US0378331005", "APPLE INC", "0.07", "United States", "IT", "USD"]])
@@ -657,16 +648,16 @@ FF_PAGE = ('"text":"Der Example Fonds hat eine Gesamtkostenquote (TER) von 0,22%
            + "<h3>Anlageklassen</h3>")
 
 
-def test_finanzfluss_breaks_down_a_fund_whose_list_names_no_countries_or_sectors(tmp_path):
+def test_finanzfluss_breaks_down_a_fund_whose_list_names_no_countries_or_sectors(tmp_path, seed_fund):
     ff = lookthrough.finanzfluss_page(FF_PAGE)
     assert ff["ter"] == D("0.0022") and ff["regions"] == [["US", "0.7"], ["DE", "0.2"]]
     assert ff["sectors"] == [["Information Technology", "0.5"], ["Consumer Discretionary", "0.3"],
                              ["Exotisches", "0.05"]]
     state = State(tmp_path)
     state.set_fund("a-lg", "L&G", [["~A", "A CORP", "0.6", "", "", "USD"], ["~B", "B CORP", "0.4", "", "", "USD"]])
-    lookthrough.set_status(state, "a-lg", ff_regions=ff["regions"], ff_sectors=ff["sectors"])
+    seed_fund(state, "a-lg", finanzfluss_regions=ff["regions"], finanzfluss_sectors=ff["sectors"])
     state.set_fund("a-own", "Own", [["US0000000002", "C", "0.9", "Germany", "Industrials", "EUR"]])
-    lookthrough.set_status(state, "a-own", ff_regions=[["US", "1"]], ff_sectors=[])
+    seed_fund(state, "a-own", finanzfluss_regions=[["US", "1"]], finanzfluss_sectors=[])
     depot = Depot(positions=[{"id": k, "isin": "", "name": k, "currency": "EUR", "value": D(1)}
                              for k in ("a-lg", "a-own")])
     fake, wf = _wf()
@@ -676,20 +667,22 @@ def test_finanzfluss_breaks_down_a_fund_whose_list_names_no_countries_or_sectors
     assert mine == [("a-lg", "45", 5000), ("a-lg", "country_DE", 2000), ("a-lg", "country_US", 7000),
                     ("a-own", "20", 9000), ("a-own", "country_DE", 9000)]
     assert "Exotisches" in r.unmatched
-    assert lookthrough.status(state, "a-lg")["from_finanzfluss"] == ["regions", "industries_gics"]
-    assert not lookthrough.status(state, "a-own").get("from_finanzfluss")
+    snap = FundSnapshot(state, depot)
+    assert snap.facts("a-lg").fallback_used == ("regions", "industries_gics")
+    assert not snap.facts("a-own").fallback_used
 
 
-def test_an_empty_finanzfluss_page_keeps_the_breakdown_read_before(tmp_path, caplog):
+def test_an_empty_finanzfluss_page_keeps_the_breakdown_read_before(tmp_path, seed_fund, caplog):
     """#134 D1: Finanzfluss changing its page must not wipe the countries and sectors it gave last time."""
     state = State(tmp_path)
     depot = Depot(positions=[{"id": "a-ubs", "isin": "LU0000000000", "name": "UBS Example UCITS ETF",
                               "currency": "EUR", "value": D(9)}])
-    lookthrough.set_status(state, "a-ubs", status="upload", ff_regions=[["US", "0.6"]], ff_sectors=[["IT", "0.2"]])
+    seed_fund(state, "a-ubs", status="upload", finanzfluss_regions=[["US", "0.6"]],
+              finanzfluss_sectors=[["IT", "0.2"]])
     s, _ = issuers({"finanzfluss.de/informer/etf/lu0000000000/": httpx.Response(200, text="<html></html>")})
     lookthrough.update(state, depot, s, force=True)
-    st = lookthrough.status(state, "a-ubs")
-    assert st["ff_regions"] == [["US", "0.6"]] and st["ff_sectors"] == [["IT", "0.2"]]
+    fact = FundSnapshot(state, depot).facts("a-ubs")
+    assert fact.finanzfluss_regions == (("US", D("0.6")),) and fact.finanzfluss_sectors == (("IT", D("0.2")),)
     assert "gave nothing" in caplog.text
 
 
@@ -707,10 +700,11 @@ GICS_166 = [("15", "Materials", None), ("151050", "Paper & Forest Products", "15
     ("Abfallwirtschaft", "20"), ("Bildung", "25"), ("Forsterzeugnisse", "15"), ("Kleidung & Accessoires", "25"),
     ("Konglomerate", "20"), ("Landwirtschaft", "30"), ("Med. Diagnostik & Forschung", "35"),
     ("Unternehmensdienste", "20")])
-def test_finanzfluss_industries_without_a_sector_of_their_own_find_their_gics_sector(tmp_path, name, sector):
+def test_finanzfluss_industries_without_a_sector_of_their_own_find_their_gics_sector(tmp_path, seed_fund,
+                                                                                                   name, sector):
     """#166: each industry goes to the GICS industry it belongs to, rolled up to its sector."""
     state = State(tmp_path)
-    lookthrough.set_status(state, "a-ff", ff_regions=[], ff_sectors=[[name, "0.6"]])
+    seed_fund(state, "a-ff", finanzfluss_sectors=[[name, "0.6"]])
     fake, wf = _wf()
     fake.categories["industries_gics"] += [{"id": i, "name": n, "parentId": p} for i, n, p in GICS_166]
     depot = Depot(positions=[{"id": "a-ff", "isin": "", "name": "F", "currency": "EUR", "value": D(1)}])

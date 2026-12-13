@@ -6,6 +6,7 @@ import pytest
 
 from brokersync import acquisition, lookthrough
 from brokersync.acquisition import Pass
+from brokersync.fund_snapshot import FundSnapshot
 from brokersync.xray import Constituent
 
 
@@ -362,20 +363,19 @@ def test_recorded_amundi_update_saves_holdings_and_metadata(tmp_path):
         assert result.errors == []
         assert state.funds()["fund"]["constituents"][0] == [
             "NL0000235190", "AIRBUS SE PARIS", "0.077928885834", "FR", "Industrials", "EUR"]
-        status = lookthrough.status(state, "fund")
-        assert (status["status"], status["source"], status["note"], status["lines"]) == (
+        fact = FundSnapshot(state, depot).facts("fund")
+        assert (fact.status, fact.source, fact.note, len(fact.constituents)) == (
             "ok", "Amundi", "fund_holdings", 20)
     finally:
         passed.close()
 
 
-def test_incomplete_recorded_update_keeps_saved_holdings(tmp_path):
+def test_incomplete_recorded_update_keeps_saved_holdings(tmp_path, seed_fund):
     from brokersync.state import State
 
     state = State(tmp_path)
     original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
-    state.set_fund("fund", "Vanguard ETF", original)
-    lookthrough.set_status(state, "fund", status="ok", source="Vanguard", note="previous")
+    seed_fund(state, "fund", "Vanguard ETF", original, status="ok", issuer="Vanguard", note="previous")
     depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Vanguard ETF", "isin": "IE00BK5BQT80"}])
     passed = _recorded_pass(finanzfluss_404=True)
     try:
@@ -384,18 +384,17 @@ def test_incomplete_recorded_update_keeps_saved_holdings(tmp_path):
         passed.close()
     assert result.fetched == 0 and len(result.errors) == 1
     assert state.funds()["fund"]["constituents"] == original
-    status = lookthrough.status(state, "fund")
-    assert (status["status"], status["source"], status["note"]) == ("error", "Vanguard", "previous")
+    fact = FundSnapshot(state, depot).facts("fund")
+    assert (fact.status, fact.source, fact.note) == ("error", "Vanguard", "previous")
 
 
 @pytest.mark.parametrize("code,expected", [(404, "Keine Positionsliste"), (503, "HTTP 503")])
-def test_update_distinguishes_not_found_from_acquisition_failure(tmp_path, code, expected):
+def test_update_distinguishes_not_found_from_acquisition_failure(tmp_path, seed_fund, code, expected):
     from brokersync.state import State
 
     state = State(tmp_path)
     original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
-    state.set_fund("fund", "Amundi ETF", original)
-    lookthrough.set_status(state, "fund", status="ok", source="Amundi", note="fund_holdings")
+    seed_fund(state, "fund", "Amundi ETF", original, status="ok", issuer="Amundi", note="fund_holdings")
     depot = lookthrough.Depot(positions=[{"id": "fund", "name": "Amundi ETF", "isin": "LU1681043599"}])
     passed = Pass(transport=httpx.MockTransport(lambda request: httpx.Response(code)))
     try:
@@ -403,9 +402,9 @@ def test_update_distinguishes_not_found_from_acquisition_failure(tmp_path, code,
     finally:
         passed.close()
     assert result.fetched == 0 and len(result.errors) == 1
-    status = lookthrough.status(state, "fund")
-    assert expected in status["error"]
-    assert (status["status"], status["source"], status["note"]) == ("error", "Amundi", "fund_holdings")
+    fact = FundSnapshot(state, depot).facts("fund")
+    assert expected in fact.last_error
+    assert (fact.status, fact.source, fact.note) == ("error", "Amundi", "fund_holdings")
     assert state.funds()["fund"]["constituents"] == original
 
 
@@ -430,9 +429,9 @@ def test_update_429_prevents_any_further_requests_in_pass(tmp_path):
         passed.close()
     assert len(requests) == 1
     assert result.fetched == 0 and len(result.errors) == 2
-    assert "429" in lookthrough.status(state, "one")["error"]
+    assert "429" in FundSnapshot(state, depot).facts("one").last_error
     # The library translates the blocked subsequent lookup into not-found, as before.
-    assert "Keine Positionsliste" in lookthrough.status(state, "two")["error"]
+    assert "Keine Positionsliste" in FundSnapshot(state, depot).facts("two").last_error
 
 
 def test_issuer_failure_does_not_change_broker_result(tmp_path):
@@ -454,13 +453,13 @@ def test_issuer_failure_does_not_change_broker_result(tmp_path):
     assert lookthrough.last_pass(syncer.state)["failed"] == 1
 
 
-def test_upload_remains_even_with_old_saved_url(tmp_path):
+def test_upload_remains_even_with_old_saved_url(tmp_path, seed_fund):
     from brokersync.state import State
 
     state = State(tmp_path)
     original = [["EXAMPLE", "Example", "0.9", "US", "", ""]]
-    state.set_fund("fund", "iShares ETF", original)
-    lookthrough.set_status(state, "fund", status="upload", source="Upload", url="https://old.example/")
+    seed_fund(state, "fund", "iShares ETF", original, status="upload", issuer="Upload",
+              url="https://old.example/")
     depot = lookthrough.Depot(positions=[{"id": "fund", "name": "iShares ETF", "isin": "IE00B4L5Y983"}])
     passed = Pass(transport=httpx.MockTransport(lambda request: httpx.Response(404)))
     try:
@@ -468,4 +467,4 @@ def test_upload_remains_even_with_old_saved_url(tmp_path):
     finally:
         passed.close()
     assert state.funds()["fund"]["constituents"] == original
-    assert lookthrough.status(state, "fund")["status"] == "upload"
+    assert FundSnapshot(state, depot).facts("fund").status == "upload"
