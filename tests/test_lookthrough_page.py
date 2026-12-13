@@ -18,20 +18,24 @@ FILE = (f"ISIN,Name,Country,Sector,Weight (%)\n{STOCK},Example Inc,United States
         "US5949181045,Other Corp,United States,IT,70\n")
 
 
-def test_allocation_includes_fund_breakdowns_and_leaves_direct_holdings_unassigned():
-    from brokersync.web.routes.lookthrough import _allocation
+def _shown(positions, funds, status, attribute):
+    """The page's country/sector shares through the exposure module's display interpretation."""
+    from brokersync import exposure
 
+    prepared = exposure.prepare(funds, status)
+    return exposure.display(prepared, [(p["id"], p["value"]) for p in positions], attribute=attribute)
+
+
+def test_allocation_includes_fund_breakdowns_and_leaves_direct_holdings_unassigned():
     positions = [{"id": "fund", "value": Decimal(80)}, {"id": "stock", "value": Decimal(20)}]
     funds = {"fund": {"constituents": [["a", "Example", "0.2", "US", "IT", ""]]}}
     status = {"fund": {"regions": [["DE", "0.75"]], "ff_sectors": [["Technology", "0.8"]]}, "stock": {}}
-    assert _allocation(positions, funds, status, "country") == ([('DE', Decimal('0.60'))], Decimal('0.40'))
-    assert _allocation(positions, funds, status, "sector") == ([('Technology', Decimal('0.64'))], Decimal('0.36'))
-    assert _allocation([], {}, {}, "country") == ([], Decimal(0))
+    assert _shown(positions, funds, status, "country") == ((('DE', Decimal('0.60')),), Decimal('0.40'))
+    assert _shown(positions, funds, status, "sector") == ((('Technology', Decimal('0.64')),), Decimal('0.36'))
+    assert _shown([], {}, {}, "country") == ((), Decimal(0))
 
 
 def test_allocation_preserves_names_cross_fund_countries_and_overweight_scaling():
-    from brokersync.web.routes.lookthrough import _allocation
-
     positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(30)},
                  {"id": "direct", "value": Decimal(20)}]
     funds = {
@@ -41,24 +45,24 @@ def test_allocation_preserves_names_cross_fund_countries_and_overweight_scaling(
                                ["4", "Cash", "0.5", "Cash", "Other", ""]]},
     }
     status = {"a": {}, "b": {}, "direct": {}}
-    assert _allocation(positions, funds, status, "country") == (
-        [("US", Decimal(29) / 60), ("United States", Decimal(1) / 6)], Decimal("0.35"))
-    assert _allocation(positions, funds, status, "sector") == (
-        [("IT", Decimal(29) / 60), ("Technology", Decimal(1) / 6)], Decimal("0.35"))
+    assert _shown(positions, funds, status, "country") == (
+        (("US", Decimal(29) / 60), ("United States", Decimal(1) / 6)), Decimal("0.35"))
+    assert _shown(positions, funds, status, "sector") == (
+        (("IT", Decimal(29) / 60), ("Technology", Decimal(1) / 6)), Decimal("0.35"))
 
 
-def test_allocation_selects_strictly_better_fallback_even_at_half_coverage():
-    from brokersync.web.routes.lookthrough import _allocation
-
+def test_allocation_keeps_the_primary_at_half_coverage():
     positions = [{"id": "a", "value": Decimal(50)}, {"id": "b", "value": Decimal(50)}]
     funds = {"a": {"constituents": [["1", "One", "0.4", "DE", "IT", ""]]},
              "b": {"constituents": [["2", "Two", "0.5", "FR", "Health", ""]]}}
     status = {"a": {"ff_regions": [["US", "0.4"]], "ff_sectors": [["Tech", "0.8"]]},
               "b": {"ff_regions": [["GB", "1"]], "ff_sectors": [["Other", "1"]]}}
-    assert _allocation(positions, funds, status, "country") == (
-        [("GB", Decimal("0.5")), ("DE", Decimal("0.2"))], Decimal("0.3"))
-    assert _allocation(positions, funds, status, "sector") == (
-        [("Tech", Decimal("0.4")), ("Health", Decimal("0.25"))], Decimal("0.35"))
+    # At exactly half coverage the issuer's own list wins in the country display, however complete the
+    # fallback; below half (fund a's sector, 0.4) a strictly more complete fallback still wins.
+    assert _shown(positions, funds, status, "country") == (
+        (("FR", Decimal("0.25")), ("DE", Decimal("0.2"))), Decimal("0.55"))
+    assert _shown(positions, funds, status, "sector") == (
+        (("Tech", Decimal("0.4")), ("Health", Decimal("0.25"))), Decimal("0.35"))
 
 
 def test_upload_a_holdings_file_and_see_the_stock_added_up_with_the_direct_position(tmp_path):
