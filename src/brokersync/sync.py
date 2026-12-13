@@ -37,6 +37,7 @@ from . import (
     meta_keys,
     retired,
     spending,
+    unknown_booking,
     updates,
     xray,
     xray_addon,
@@ -618,7 +619,7 @@ class Syncer:
             stored = self.state.meta(meta_keys.HISTORY_START(key))
             adapter.history_read = date.fromisoformat(stored) if stored else None
             adapter.full_giro = bool(adapter.giro_with_spending and run.bcfg.spending)
-            done = {t: history_mod.completion(t, c) for (_, t), c in self.state.completions(key).items()}
+            done = {t: unknown_booking.to_transaction(t, c) for (_, t), c in self.state.completions(key).items()}
             # A completed unknown booking replaces the adapter's own (same id).
             run.transactions = ([t for t in adapter.get_transactions(run.since) if t.id not in done]
                                 + list(done.values()) + self._openings(key))

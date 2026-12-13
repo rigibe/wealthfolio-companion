@@ -784,17 +784,21 @@ def _swap_events(rows=SWAP_ROWS):
 
 
 def test_the_two_events_of_an_exchange_carry_the_same_proposal():
+    from brokersync import unknown_booking
     from brokersync.adapters.tr import to_transactions
 
     out = to_transactions(_swap_events())
     assert [t.kind for t in out] == [Kind.UNKNOWN, Kind.UNKNOWN]
-    assert out[0].raw["proposal"] == out[1].raw["proposal"] == {
-        "out": {"tx_id": "o1", "isin": "GB00AAAAAAA3", "name": "Brent Alt", "shares": "25000"},
-        "in": {"tx_id": "n1", "isin": "GB00BBBBBBB1", "name": "Brent Neu", "shares": "25"}}
+    expected = unknown_booking.make_exchange_proposal(
+        unknown_booking.ProposalLeg(tx_id="o1", isin="GB00AAAAAAA3", name="Brent Alt", shares="25000"),
+        unknown_booking.ProposalLeg(tx_id="n1", isin="GB00BBBBBBB1", name="Brent Neu", shares="25"))
+    assert unknown_booking.parse_proposal(out[0].raw) == expected
+    assert unknown_booking.parse_proposal(out[1].raw) == expected
 
 
 @pytest.mark.parametrize("change", ["one_leg", "same_isin", "no_rows", "bad_number", "unknown_name"])
 def test_an_exchange_that_does_not_pair_up_gets_no_proposal(change):
+    from brokersync import unknown_booking
     from brokersync.adapters.tr import to_transactions
 
     events = _swap_events()
@@ -809,19 +813,20 @@ def test_an_exchange_that_does_not_pair_up_gets_no_proposal(change):
                                     ("Aktien hinzugefügt", "25")))
     else:
         events[0]["title"] = "Etwas anderes"
-    assert all("proposal" not in t.raw for t in to_transactions(events))
+    assert all(unknown_booking.parse_proposal(t.raw) is None for t in to_transactions(events))
 
 
 def test_the_exchange_legs_book_as_unpaired_external_transfers():
-    from brokersync.history import completion
+    from brokersync import unknown_booking
+    from brokersync.adapters.tr import to_transactions
 
     day = "2026-03-02T07:00:00+00:00"
-    out = completion("o1", {"kind": "swap_out", "isin": "GB00AAAAAAA3", "day": day, "name": "Brent Alt",
-                            "shares": "25000", "amount": "500.00", "currency": "EUR"})
-    new = completion("n1", {"kind": "swap_in", "isin": "GB00BBBBBBB1", "day": day, "name": "Brent Neu",
-                            "shares": "25", "amount": "500.00", "currency": "EUR"})
-    (a,) = to_activities(out, "tr", Accounts("c", "p"))
-    (b,) = to_activities(new, "tr", Accounts("c", "p"))
+    events = to_transactions(_swap_events())
+    proposal = unknown_booking.parse_proposal(events[0].raw)
+    legs = unknown_booking.complete_exchange(proposal, {"o1": day, "n1": day},
+                                             amount=D("500.00"), currency="EUR")
+    (a,) = to_activities(legs[0].transaction, "tr", Accounts("c", "p"))
+    (b,) = to_activities(legs[1].transaction, "tr", Accounts("c", "p"))
     assert (a["activityType"], a["accountId"], a["quantity"], a["unitPrice"]) == ("TRANSFER_OUT", "p", "25000", "0.02")
     assert (b["activityType"], b["quantity"], b["unitPrice"]) == ("TRANSFER_IN", "25", "20")
     assert a["metadata"] == b["metadata"] == '{"flow":{"is_external":true}}'

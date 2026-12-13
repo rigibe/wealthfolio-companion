@@ -39,7 +39,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import ClassVar
 
-from .. import ratelimit
+from .. import ratelimit, unknown_booking
 from ..model import CashBalance, Kind, Position, Transaction
 from .base import AdapterError, AuthRequired, BrokerAdapter, Challenge, CredentialField, rate_limited
 
@@ -293,13 +293,15 @@ def _propose_exchanges(transactions: list[Transaction]) -> None:
         if not removed or not added or removed <= 0 or added <= 0 or len(old) != 1:
             continue
         new = next(t for t in legs if t is not old[0])
-        def leg(t: Transaction, n: Decimal) -> dict[str, str]:
-            return {"tx_id": t.id, "isin": t.raw["isin"], "name": t.raw.get("title") or "",
-                    "shares": format(n.normalize(), "f")}
 
-        proposal = {"out": leg(old[0], removed), "in": leg(new, added)}
+        def leg(t: Transaction, n: Decimal) -> unknown_booking.ProposalLeg:
+            return unknown_booking.ProposalLeg(tx_id=t.id, isin=t.raw["isin"], name=t.raw.get("title") or "",
+                                               shares=format(n.normalize(), "f"))
+
+        # The proposal's shape is the unknown-booking module's; the payload only carries its blob.
+        proposal = unknown_booking.make_exchange_proposal(leg(old[0], removed), leg(new, added))
         for t in legs:
-            t.raw["proposal"] = proposal
+            t.raw["proposal"] = proposal.to_payload()
 
 
 def _unknown(raw: dict, raw_type: str, isin: str | None = None) -> Transaction:
