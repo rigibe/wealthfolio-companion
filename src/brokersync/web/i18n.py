@@ -64,7 +64,6 @@ EN: dict[str, str] = {
     "Fehler: {error}": "Error: {error}",
     "legt die Fondslisten für das X-Ray-Addon in Wealthfolio ab; Beträge bleiben in Wealthfolio":
         "stores the funds' lists for the X-Ray addon in Wealthfolio; amounts stay in Wealthfolio",
-    "Zuletzt abgelegt: {when}": "Last stored: {when}",
     "Als Secret des Containers außerhalb von data/ (kein TPM): Wer das Volume und das Secret kopiert, kann die "
     "Daten öffnen - dagegen hilft die Master-Passphrase.":
         "As the container's secret outside data/ (no TPM): whoever copies the volume and the secret can open "
@@ -1009,6 +1008,7 @@ EN: dict[str, str] = {
         "Refresh",
     "Einrichtung: {done} von {total} erledigt":
         "Setup: {done} of {total} done",
+    "Einrichtung auf der Seite Broker ansehen": "View the setup on the Broker page",
     "erledigt":
         "done",
     "optional":
@@ -1354,8 +1354,10 @@ EN: dict[str, str] = {
         "{funds} ETFs looked through · {open} without a holdings list · {singles} single holdings"),
     "Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.": (
         "Not in the table because their holdings list is still missing: {names}."),
-    "ETF-Wertabdeckung: {share} des ETF-Werts ist durch Positionslisten vertreten.": (
-        "ETF value coverage: {share} of the ETF value is represented by holdings lists."),
+    "ETF-Wertabdeckung (ohne synthetische Listen): {share} des gezählten ETF-Werts ist durch "
+    "Positionslisten vertreten.": (
+        "ETF value coverage (excluding synthetic lists): {share} of the counted ETF value is represented "
+        "by holdings lists."),
     "ETF-Wertabdeckung: nicht anwendbar (keine ETFs).": "ETF value coverage: not applicable (no ETFs).",
     "ETF-Wertabdeckung: nicht verfügbar.": "ETF value coverage: not available.",
     "Eine synthetische Liste ({value} EUR) ist nicht gezählt.":
@@ -1684,9 +1686,7 @@ EN: dict[str, str] = {
     "Noch kein Broker mit Verrechnungskonto.": "No broker with a cash account yet.",
     "Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.":
         "Wealthfolio too old: the addon storage comes with Wealthfolio 3.11.0.",
-    "unverändert": "unchanged",
-    "{written} geschrieben, {deleted} gelöscht": "{written} written, {deleted} deleted",
-    "Noch nichts abgelegt.": "Nothing stored yet.",
+    "Noch kein Ablageversuch gespeichert.": "No storing attempt saved yet.",
     "{n} alte Einträge werden beim nächsten Mal gelöscht.": "{n} old entries are deleted next time.",
     "Fonds mit Liste: {n}": "Funds with a list: {n}",
     "Fonds ohne Liste": "Funds without a list",

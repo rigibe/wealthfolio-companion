@@ -1,6 +1,5 @@
 {% extends "_service.html" %}
 {% block status %}
-{% set LIGHT = {"green": _("alles in Ordnung"), "yellow": _("bitte ansehen"), "red": _("Handlungsbedarf"), "grey": _("noch kein Abruf")} %}
 {% if brokers %}
 <div class="table"><table>
   <caption class="sr-only">{{ _("Broker und letzter Abruf") }}</caption>
@@ -8,7 +7,7 @@
   <tbody>
   {% for b in brokers %}
   <tr><td data-label="{{ _('Broker') }}"><a href="/broker#broker-{{ b.key }}">{{ b.label }}</a></td>
-    <td data-label="{{ _('Zustand') }}"><span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[b.light]) }}" title="{{ LIGHT[b.light] }}"></span> {{ b.reasons | map("first") | join(", ") }}</td>
+    <td data-label="{{ _('Zustand') }}"><span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT[b.light])) }}" title="{{ _(LIGHT[b.light]) }}"></span> {{ b.reasons | map("first") | join(", ") }}</td>
     <td data-label="{{ _('Letzter Abruf') }}">{% if b.last %}{{ _("{when}: {n} neu", when=b.last.started_at | local, n=b.last.created) }}{% else %}{{ _("Noch nie abgerufen") }}{% endif %}</td></tr>
   {% endfor %}
   </tbody>

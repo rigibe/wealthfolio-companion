@@ -266,8 +266,11 @@ def test_the_etf_value_coverage_is_shown_apart_from_the_fund_count(tmp_path, mon
                 files={"file": ("holdings.csv", FILE.encode(), "text/csv")})  # 90 % of its 5 EUR listed
     page = client.get("/lookthrough").text
     assert "1 ETFs durchleuchtet · 1 ohne Positionsliste · 0 Einzelwerte" in page  # the count, as before
-    # The value-weighted measure apart from it: 4.50 of the 20 EUR of ETF value represented.
-    assert "ETF-Wertabdeckung: 22,50 % des ETF-Werts ist durch Positionslisten vertreten." in page
+    # The value-weighted measure apart from it: 4.50 of the 20 EUR of ETF value represented. The headline
+    # itself names the counted denominator (synthetic lists excluded), never all ETF value.
+    assert "ETF-Wertabdeckung (ohne synthetische Listen): 22,50 % des gezählten ETF-Werts ist durch " \
+           "Positionslisten vertreten." in page
+    assert "des ETF-Werts ist durch Positionslisten vertreten" not in page
 
 
 def test_a_synthetic_list_is_not_counted_towards_the_etf_value_coverage(tmp_path, seed_fund):
@@ -300,7 +303,8 @@ def test_the_summary_comes_first_with_principal_exposures_findings_and_coverage(
     summary = _summary(page)
     assert "Other Corp" in summary and "70,00 %" in summary  # the principal exposure, by name and share
     assert "Finanzielle Befunde:" in summary and 'href="#risks"' in summary  # active findings, pointed to
-    assert "ETF-Wertabdeckung: 90,00 % des ETF-Werts ist durch Positionslisten vertreten." in summary
+    assert "ETF-Wertabdeckung (ohne synthetische Listen): 90,00 % des gezählten ETF-Werts ist durch " \
+           "Positionslisten vertreten." in summary
     assert "Unvollständige Analyse" in summary and "beweisen nicht" in summary  # the 90 % list is partial
 
 

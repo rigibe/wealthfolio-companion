@@ -195,5 +195,7 @@ def _templates() -> Jinja2Templates:
     templates.env.filters["known"] = pass_context(lambda c, text: "\n".join(
         i18n.lookup(line, c.get("lang")) for line in str(text).split("\n")) if text else text)
     templates.env.globals["STATUS"] = STATUS_LABEL
+    templates.env.globals["LIGHT"] = views.LIGHT_LABEL
+    templates.env.globals["broker_reason_href"] = views.broker_reason_href
     templates.env.globals["UNMATCHED_SECURITIES"] = UNMATCHED_SECURITIES
     return templates

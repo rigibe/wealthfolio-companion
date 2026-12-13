@@ -1,6 +1,5 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% block title %}{{ _("Übersicht") }}{% endblock %}
 {% block content %}
-{% set LIGHT = {"green": _("alles in Ordnung"), "yellow": _("bitte ansehen"), "red": _("Handlungsbedarf"), "grey": _("noch kein Abruf")} %}
 <div class="page-head">
 <h1>{{ _("Übersicht") }}</h1>
 <p class="muted">{{ _("Was gerade Aufmerksamkeit braucht, kompakt - und wo es zu tun ist. Geschaltet, abgerufen oder geändert wird auf den verlinkten Seiten.") }}</p>
@@ -8,13 +7,15 @@
 
 {% if checklist %}
 {% set todo = checklist | rejectattr("done") | list %}
-{% if todo %}
+{% set required_todo = todo | rejectattr("optional") | list %}
+{% if required_todo %}
 <div class="card">
   <h2>{{ _("Einrichtung: {done} von {total} erledigt", done=checklist | rejectattr("optional") | selectattr("done") | list | length, total=checklist | rejectattr("optional") | list | length) }}</h2>
   <ul class="rows">{% for item in todo %}
     <li><span class="status {{ 'off' if item.optional else 'warn' }}">{{ _("optional") if item.optional else _("offen") }}</span>
       <span class="grow"><a href="{{ item.href }}">{{ _(item.text) }}</a></span></li>{% endfor %}
   </ul>
+  <p><a href="/broker">{{ _("Einrichtung auf der Seite Broker ansehen") }}</a></p>
 </div>
 {% endif %}
 {% endif %}
@@ -24,8 +25,8 @@
   <h2>{{ _("Braucht deine Aufmerksamkeit") }}</h2>
   <ul class="rows">
   {% if brokers_unavailable %}<li><span class="grow"><a href="/broker">{{ _("Der Broker-Status konnte nicht gelesen werden.") }}</a></span></li>{% endif %}
-  {% if wf_attention %}<li><span class="light red" role="img" aria-label="{{ _('Status: {s}', s=LIGHT['red']) }}"></span><span class="grow">{{ _("Wealthfolio nicht verbunden") }}: <a href="/setup/wealthfolio">{{ _("Wealthfolio verbinden") }}</a></span></li>{% endif %}
-  {% for item in broker_attention %}<li><span class="light {{ item.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[item.light]) }}"></span><span class="grow"><strong>{{ item.label }}</strong>: <a href="{{ item.href }}">{{ item.text }}</a></span></li>{% endfor %}
+  {% if wf_attention %}<li><span class="light red" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT['red'])) }}"></span><span class="grow">{{ _("Wealthfolio nicht verbunden") }}: <a href="/setup/wealthfolio">{{ _("Wealthfolio verbinden") }}</a></span></li>{% endif %}
+  {% for item in broker_attention %}<li><span class="light {{ item.light }}" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT[item.light])) }}"></span><span class="grow"><strong>{{ item.label }}</strong>: <a href="{{ item.href }}">{{ item.text }}</a></span></li>{% endfor %}
   {% for s in services if s.pending and not s.on %}<li><span class="grow"><strong><a href="/services/{{ s.key }}">{{ _(s.name) }}</a></strong> · {{ _("schaltet sich ein, sobald die Einstellungen gespeichert sind") }}{% if s.missing %} · <a href="{{ s.missing[1] }}">{{ _(s.missing[0]) }}</a>{% endif %}</span></li>{% endfor %}
   {% for s in services if s.on and s.missing %}<li><span class="grow"><strong><a href="/services/{{ s.key }}">{{ _(s.name) }}</a></strong>: <a href="{{ s.missing[1] }}">{{ _(s.missing[0]) }}</a></span></li>{% endfor %}
   {% if xray_on and xray_status and not xray_status.get("ok") %}<li><span class="grow"><strong><a href="/services/xray">{{ _("X-Ray in Wealthfolio") }}</a></strong>: {{ _("Fehler: {error}", error=xray_status.get("error", "") | redact) }}</span></li>{% endif %}
@@ -49,7 +50,7 @@
     <thead><tr><th scope="col">{{ _("Broker") }}</th><th scope="col">{{ _("Status") }}</th><th scope="col">{{ _("Letzter Abruf") }}</th></tr></thead>
     <tbody>{% for b in brokers %}<tr>
       <td data-label="{{ _('Broker') }}">{{ b.label }}</td>
-      <td data-label="{{ _('Status') }}"><span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[b.light]) }}" title="{{ LIGHT[b.light] }}"></span> {{ LIGHT[b.light] }}</td>
+      <td data-label="{{ _('Status') }}"><span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=_(LIGHT[b.light])) }}" title="{{ _(LIGHT[b.light]) }}"></span> {{ _(LIGHT[b.light]) }}</td>
       <td data-label="{{ _('Letzter Abruf') }}">{% if b.last %}{{ b.last.started_at | local }}{% else %}{{ _("Noch nie abgerufen") }}{% endif %}</td>
     </tr>{% endfor %}</tbody>
   </table></div>

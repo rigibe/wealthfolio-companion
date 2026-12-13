@@ -156,6 +156,18 @@ class PositionFacts:
     fallback_used: tuple[str, ...]  # the taxonomies that took the Finanzfluss fallback
     missing_reason: str | None
 
+    @property
+    def is_etf(self) -> bool:
+        """Whether the pages show this position as an ETF: one with a holdings list stored, or one the
+        snapshot reads as a fund (``has_list or is_fund`` - the one ETF predicate every consumer uses)."""
+        return self.has_list or self.is_fund
+
+    @property
+    def weight_sum(self) -> Decimal | None:
+        """The stated weight sum of the stored list (the exact ``Decimal`` sum of its constituents'
+        weights), or ``None`` when no list is stored - an empty list sums to 0."""
+        return sum((c.weight for c in self.constituents), Decimal(0)) if self.has_list else None
+
 
 class FundSnapshot:
     """The funds of one supplied depot, joined with the state (the ``funds`` table and each fund's

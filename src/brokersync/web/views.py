@@ -139,6 +139,19 @@ def broker_light(last: dict | None, reconcile: dict | None, unknown: int, gaps: 
     return ("yellow" if reasons else "green"), reasons
 
 
+# The traffic light's words, shown on the overview, the broker page and *Dienste* - one table (keys
+# translated where shown, like STATUS_LABEL in context.py).
+LIGHT_LABEL = {"green": N_("alles in Ordnung"), "yellow": N_("bitte ansehen"),
+               "red": N_("Handlungsbedarf"), "grey": N_("noch kein Abruf")}
+
+
+def broker_reason_href(key: str, target: str) -> str:
+    """Where a broker reason is handled: the login flow, *Unbekannt* or *Prüfung*; "" when nothing
+    opens - the overview then links to the broker's card, the broker page shows the reason plainly."""
+    return {"login": f"/brokers/{key}/login?run=1", "unknown": "/unknown",
+            "check": f"/check#broker-{key}"}.get(target, "")
+
+
 # Where an unknown booking is reported (#86): a new issue, pre-filled; the user reviews and sends it.
 REPORT_URL = "https://github.com/rigibe/wealthfolio-companion/issues/new"
 
