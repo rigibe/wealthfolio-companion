@@ -11,8 +11,11 @@ Use the `gh` CLI, targeting `rigibe/wealthfolio-companion`.
 - Comment: `gh issue comment <number> --repo rigibe/wealthfolio-companion --body "..."`.
 - Label: `gh issue edit <number> --repo rigibe/wealthfolio-companion --add-label "..."` or `--remove-label "..."`.
 - Close: post the explanation as a comment, then run `gh issue close <number> --repo rigibe/wealthfolio-companion`.
+- PR edits: prefer REST (`PATCH /repos/rigibe/wealthfolio-companion/pulls/<number>`, `POST .../issues/<number>/comments`); `gh pr edit` fails here on a deprecated GraphQL field, REST `ready_for_review` returned 404 once — `gh pr ready` worked.
 
 Use GitHub's native sub-issues and issue dependencies when available. Otherwise, record `Part of #<parent>` or `Blocked by: #<number>` in the issue body. An issue is unblocked when every blocker is closed.
+
+File sub-issues with every spec before labelling it `ready-for-agent`: one per PR/ticket, with `Blocked by:` lines where order matters. Commit planning artefacts created with a spec (e.g. `GLOSSARY.md`) instead of leaving them untracked in a worktree.
 
 ## Pull requests as a triage surface
 

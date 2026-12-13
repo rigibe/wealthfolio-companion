@@ -48,6 +48,8 @@ ruff check src tests
 mypy src
 ```
 
+CI (`.github/workflows/ci.yml`) runs the same gates plus coverage (`pytest --cov-fail-under=90`) and the perf test, so a coverage drop passes locally and fails only there.
+
 For shell changes run `shellcheck` on the affected scripts; for container changes run `scripts/docker_smoke.sh`. See [deployment](docs/agent-reference/deployment.md) for CI, release and versioning requirements.
 
 - **Base check before pushing or opening a PR:** `git fetch`, then `git diff --stat origin/main...HEAD` must list only the files this change intends. Done when the diff is exactly that. If `main` has moved since branching, rebase (or cherry-pick) only this change's commits onto `origin/main` first — a branch started from another feature branch or a stale `main` otherwise carries unrelated commits into the PR. Resolve changelog conflicts by keeping released sections released and putting the new entry under a fresh `## Unreleased`.
