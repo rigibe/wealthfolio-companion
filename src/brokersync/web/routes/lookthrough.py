@@ -148,6 +148,10 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
     risks = [f for f in found if f.key not in accepted]
     accepted_risks = [f for f in found if f.key in accepted]
     incomplete = bool(pending or ctx.depot_error or reading or last.get("error") or last.get("failed") or partial)
+    # The optional addon's last attempt (#32): Companion's own record only (`xray-addon:status`, its `at`
+    # set on every write attempt, skipped checks included) - never a second addon build/read-back here, so
+    # nothing on this page claims Wealthfolio still holds the index or that the addon is fresh.
+    xray_addon_status = json.loads(state.meta(meta_keys.XRAY_ADDON_STATUS()) or "{}")
     return ctx.render(
         request, "lookthrough.html", wf_error=ctx.depot_error, positions=depot.positions,
         facts=facts, etfs=etfs, pending=pending, singles=len(depot.positions) - len(etfs),
@@ -181,7 +185,8 @@ def lookthrough_page(request: Request, ctx: Ctx, top: str = TOPS[0], fund: str =
         typed=lambda raw, percent: _typed(raw, percent, language(request)),
         reading=reading,
         progress=json.loads(state.meta(meta_keys.FUNDS_PROGRESS()) or "{}") if ctx.running.is_set() else {},
-        read_at=datetime.fromtimestamp(ctx.depot_at, UTC) if ctx.depot_at else None)
+        read_at=datetime.fromtimestamp(ctx.depot_at, UTC) if ctx.depot_at else None,
+        xray_addon_status=xray_addon_status, xray_on=c.service("xray"), taxonomies_on=c.service("taxonomies"))
 
 
 @router.post("/lookthrough/refresh")

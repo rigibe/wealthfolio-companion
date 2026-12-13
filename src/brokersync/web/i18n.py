@@ -1418,6 +1418,49 @@ EN: dict[str, str] = {
     "Upload und Details": "Upload and details",
     "Keine ETFs: Für Einzelwerte braucht die Analyse keine Positionslisten.":
         "No ETFs: single holdings need no holdings lists for the analysis.",
+    "X-Ray in Wealthfolio (optional)": "X-Ray in Wealthfolio (optional)",
+    "X-Ray auf dieser Seite ist Companions Analyse und läuft ohne das Addon. Der Dienst „X-Ray in Wealthfolio“ "
+    "ist optional: Er legt nur die in Companion verfügbaren Fondslisten zusätzlich in Wealthfolio ab, damit "
+    "das Addon sie dort lesen kann.":
+        "X-Ray on this page is Companion's analysis and runs without the addon. The “X-Ray in Wealthfolio” "
+        "service is optional: it only also stores the fund lists available in Companion in Wealthfolio so the "
+        "addon can read them there.",
+    "In Companion verfügbar:": "Available in Companion:",
+    "{with} ETFs mit Positionsliste, {without} ohne Positionsliste.":
+        "{with} ETFs with a holdings list, {without} without a holdings list.",
+    "Letzter Ablageversuch von Companion:": "Last attempt by Companion to store:",
+    "unverändert – Companion hat nichts Neues geschrieben, weil die Listen gleich waren.":
+        "unchanged – Companion wrote nothing new because the lists were the same.",
+    "{written} geschrieben, {deleted} gelöscht.": "{written} written, {deleted} deleted.",
+    "am {when} fehlgeschlagen:": "failed on {when}:",
+    "Der Dienst ist eingeschaltet, aber Companion hat noch keinen Ablageversuch gespeichert.":
+        "The service is on, but Companion has not yet saved a storing attempt.",
+    "Der Dienst ist ausgeschaltet, und Companion hat noch keinen Ablageversuch gespeichert.":
+        "The service is off, and Companion has not yet saved a storing attempt.",
+    "Zu sehen ist nur Companions Vermerk des letzten Versuchs – nicht, ob Wealthfolio die Daten noch enthält "
+    "oder das Addon sie gelesen hat.":
+        "All that is shown is Companion's record of the last attempt – not whether Wealthfolio still holds "
+        "the data or the addon has read it.",
+    "Dienst X-Ray in Wealthfolio einrichten oder verwalten": "Set up or manage the X-Ray in Wealthfolio service",
+    "Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls "
+    "aus Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Diese Anzeige verwendet die "
+    "Schreibweisen der Anbieter, wie sie in den Listen stehen; verschiedene Anbieter können getrennt "
+    "erscheinen, und sie ordnet die Namen nicht in Wealthfolios Kategorien ein. Deine eigenen Zuordnungen in "
+    "Wealthfolio sind hier nicht enthalten; sie können deshalb von dieser Anzeige abweichen. Erst der Dienst "
+    "Länder & Sektoren führt beim Schreiben gleichbedeutende Namen über Zuordnungen und Kategorien (Aliases) "
+    "zu Wealthfolios Kategorien zusammen und ersetzt dabei nur automatische und die eigenen Einträge des "
+    "Dienstes, nie deine eigenen.":
+        "Portfolio shares from holdings lists and whole-fund breakdowns; with low coverage, where applicable, "
+        "from Finanzfluss. Single holdings and missing information stay unmapped. This display uses the "
+        "providers' spellings as they appear in the lists; different providers can appear separately, and it "
+        "does not map the names into Wealthfolio's categories. Your own assignments in Wealthfolio are not "
+        "included here; they can therefore differ from this display. Only the Countries & Sectors service, "
+        "when writing, merges equivalent names via aliases and categories into Wealthfolio's categories, and "
+        "it replaces only automatic entries and the service's own entries, never yours.",
+    "Der Dienst ist eingeschaltet.": "The service is on.",
+    "Der Dienst ist ausgeschaltet.": "The service is off.",
+    "Die Positionen konnten nicht aus Wealthfolio gelesen werden.":
+        "The positions could not be read from Wealthfolio.",
     "Abruf fehlgeschlagen: {error} Ein getrenntes Fehlschlagdatum ist nicht gespeichert.":
         "Fetch failed: {error} A separate failure date is not stored.",
     "Finanzielle Befunde über deinen Grenzen. Als gewollt akzeptierte Befunde stehen ausgeklappt unten und "

@@ -67,7 +67,7 @@
     </ul>
   </div>
   {% elif positions %}<p class="muted">{{ _("Datenqualität: keine bekannten Lücken in den gespeicherten Listen.") }}</p>{% endif %}
-  <p class="muted"><a href="#data-quality">{{ _("Datenqualität und Positionslisten ansehen") }}</a>{% if matrix %} · <a href="#matrix">{{ _("Gesamtmatrix") }}</a>{% endif %}{% if etfs %} · <a href="#etfs">{{ _("ETF-Details und Kosten") }}</a>{% endif %}</p>
+  <p class="muted"><a href="#data-quality">{{ _("Datenqualität und Positionslisten ansehen") }}</a>{% if matrix %} · <a href="#matrix">{{ _("Gesamtmatrix") }}</a>{% endif %}{% if etfs %} · <a href="#etfs">{{ _("ETF-Details und Kosten") }}</a>{% endif %} · <a href="#xray-addon">{{ _("X-Ray in Wealthfolio (optional)") }}</a></p>
 </div>
 
 <div class="card" id="data-quality">
@@ -89,6 +89,23 @@
   {% elif positions %}<p>{{ _("Keine ETFs: Für Einzelwerte braucht die Analyse keine Positionslisten.") }}</p>{% endif %}
 </div>
 
+{# Companion's local availability apart from the optional addon's publication (#32): the counts are the
+   facts already on this page; the publication line is only Companion's record of its last write attempt
+   (`xray-addon:status`, incl. skipped checks) - it never claims Wealthfolio still holds the index. #}
+<div class="card" id="xray-addon">
+  <h2>{{ _("X-Ray in Wealthfolio (optional)") }}</h2>
+  <p>{{ _("X-Ray auf dieser Seite ist Companions Analyse und läuft ohne das Addon. Der Dienst „X-Ray in Wealthfolio“ ist optional: Er legt nur die in Companion verfügbaren Fondslisten zusätzlich in Wealthfolio ab, damit das Addon sie dort lesen kann.") }}</p>
+  <p><strong>{{ _("In Companion verfügbar:") }}</strong> {% if positions or (not reading and not wf_error) %}{{ _("{with} ETFs mit Positionsliste, {without} ohne Positionsliste.", with=fund_list | length, without=pending | length) }}{% elif reading %}{{ _("Die Positionen werden gerade aus Wealthfolio gelesen …") }}{% else %}{{ _("Die Positionen konnten nicht aus Wealthfolio gelesen werden.") }}{% endif %}</p>
+  <p><strong>{{ _("Letzter Ablageversuch von Companion:") }}</strong>
+  {% if xray_addon_status.unsupported %}<span class="error" role="alert">{{ _("Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0.") }}{% if xray_addon_status.at %} ({{ xray_addon_status.at | local }}){% endif %}</span>
+  {% elif xray_addon_status.ok %}{% if xray_addon_status.at %}{{ xray_addon_status.at | local }}: {% endif %}{% if xray_addon_status.skipped %}{{ _("unverändert – Companion hat nichts Neues geschrieben, weil die Listen gleich waren.") }}{% else %}{{ _("{written} geschrieben, {deleted} gelöscht.", written=xray_addon_status.written or 0, deleted=xray_addon_status.deleted or 0) }}{% endif %}
+  {% elif xray_addon_status %}<span class="error" role="alert">{% if xray_addon_status.at %}{{ _("am {when} fehlgeschlagen:", when=xray_addon_status.at | local) }} {% endif %}{{ xray_addon_status.error | redact }}</span>
+  {% elif xray_on %}{{ _("Der Dienst ist eingeschaltet, aber Companion hat noch keinen Ablageversuch gespeichert.") }}
+  {% else %}{{ _("Der Dienst ist ausgeschaltet, und Companion hat noch keinen Ablageversuch gespeichert.") }}{% endif %}</p>
+  <p class="muted">{{ _("Zu sehen ist nur Companions Vermerk des letzten Versuchs – nicht, ob Wealthfolio die Daten noch enthält oder das Addon sie gelesen hat.") }}</p>
+  <p><a href="/services/xray">{{ _("Dienst X-Ray in Wealthfolio einrichten oder verwalten") }}</a></p>
+</div>
+
 {% if matrix %}
 <div class="card" id="matrix"><details class="panel"{% if matrix_open %} open{% endif %}><summary><h2>{{ _("Gesamt: Aktien über alle Positionen") }}</h2></summary>
   <p>{{ _("Zeigen:") }} {% for n in tops %}{% set label = _("Alle {n}", n=matrix | length) if n == "all" else _("Top {n}", n=n) %}{% if n == top_choice %}<strong aria-current="page">{{ label }}</strong>{% else %}<a href="/lookthrough?top={{ n }}">{{ label }}</a>{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
@@ -103,8 +120,8 @@
 
 {% if positions %}
 <div class="card"><details class="panel"><summary><h2>{{ _("Länder und Sektoren") }}</h2></summary>
-  <p>{{ _("Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls aus Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Namen verschiedener Anbieter können getrennt erscheinen; Wealthfolios eigene Zuordnungen sind hier nicht enthalten.") }}</p>
-  <p><a href="/services/taxonomies">{{ _("Schreiben nach Wealthfolio konfigurieren") }}</a></p>
+  <p>{{ _("Anteile am Depot aus Positionslisten und Aufteilungen der Fonds; bei geringer Abdeckung gegebenenfalls aus Finanzfluss. Einzelwerte und fehlende Angaben bleiben nicht zugeordnet. Diese Anzeige verwendet die Schreibweisen der Anbieter, wie sie in den Listen stehen; verschiedene Anbieter können getrennt erscheinen, und sie ordnet die Namen nicht in Wealthfolios Kategorien ein. Deine eigenen Zuordnungen in Wealthfolio sind hier nicht enthalten; sie können deshalb von dieser Anzeige abweichen. Erst der Dienst Länder & Sektoren führt beim Schreiben gleichbedeutende Namen über Zuordnungen und Kategorien (Aliases) zu Wealthfolios Kategorien zusammen und ersetzt dabei nur automatische und die eigenen Einträge des Dienstes, nie deine eigenen.") }}</p>
+  <p><a href="/services/taxonomies">{{ _("Schreiben nach Wealthfolio konfigurieren") }}</a>{% if taxonomies_on %} {{ _("Der Dienst ist eingeschaltet.") }}{% else %} {{ _("Der Dienst ist ausgeschaltet.") }}{% endif %}</p>
   {% for title, (groups, unknown) in allocations %}
   <h3>{{ _(title) }}</h3>
   <div class="table"><table>

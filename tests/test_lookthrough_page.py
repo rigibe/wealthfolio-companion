@@ -429,3 +429,121 @@ def test_a_fetch_going_on_shows_its_progress(tmp_path):
         ctx.running.clear()
     assert '<progress max="12" value="3"' in page and "3 von 12: Example ETF" in page
     assert "<progress" not in client.get("/lookthrough").text  # no fetch going on: no bar
+
+
+def _addon(page):
+    return page.split('id="xray-addon"')[1].split("\n</div>")[0]
+
+
+def test_the_xray_page_explains_the_optional_addon_apart_from_companion_availability(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    block = _addon(client.get("/lookthrough").text)
+    assert "X-Ray in Wealthfolio (optional)" in block
+    assert "läuft ohne das Addon" in block  # Companion's analysis needs no addon (#32)
+    assert "legt nur die in Companion verfügbaren Fondslisten" in block
+    assert 'href="/services/xray"' in block  # the sole config page, as a plain link
+    assert "In Companion verfügbar:" in block and "1 ETFs mit Positionsliste, 0 ohne Positionsliste" in block
+    assert "Letzter Ablageversuch von Companion:" in block
+    assert "ausgeschaltet, und Companion hat noch keinen Ablageversuch gespeichert" in block
+    assert "nicht, ob Wealthfolio die Daten noch enthält" in block  # no claim about the stored index
+    c = config_mod.load(tmp_path)
+    assert not c.service("xray") and not c.service("taxonomies")  # viewing enables nothing
+
+
+def _set_addon_status(tmp_path, status):
+    import json
+
+    from brokersync import meta_keys
+
+    state = State(tmp_path)
+    if status is None:
+        state.delete_meta(meta_keys.XRAY_ADDON_STATUS())
+    else:
+        state.set_meta(meta_keys.XRAY_ADDON_STATUS(), json.dumps(status))
+
+
+def test_a_skipped_addon_attempt_is_not_shown_as_a_fresh_publication(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    config_mod.update(tmp_path, lambda c: c.set_service("xray", True))
+    _set_addon_status(tmp_path, {"at": "2026-01-02T03:04:05+00:00", "ok": True,
+                                 "written": 0, "deleted": 0, "skipped": True})
+    block = _addon(client.get("/lookthrough").text)
+    assert "In Companion verfügbar:" in block and "1 ETFs mit Positionsliste, 0 ohne Positionsliste" in block
+    assert "02.01.2026" in block and "unverändert – Companion hat nichts Neues geschrieben" in block
+    assert "Zuletzt abgelegt" not in block  # an unchanged check is no fresh publication
+    assert "nicht, ob Wealthfolio die Daten noch enthält" in block
+
+
+def test_the_addon_publication_states_come_from_companions_last_attempt_only(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    config_mod.update(tmp_path, lambda c: c.set_service("xray", True))
+    block = _addon(client.get("/lookthrough").text)  # on, but no attempt ever stored
+    assert "eingeschaltet, aber Companion hat noch keinen Ablageversuch gespeichert" in block
+    _set_addon_status(tmp_path, {"at": "2026-01-02T03:04:05+00:00", "ok": True,
+                                 "written": 3, "deleted": 1, "skipped": False})
+    block = _addon(client.get("/lookthrough").text)
+    assert "02.01.2026" in block and "3 geschrieben, 1 gelöscht." in block
+    assert "In Companion verfügbar:" in block  # availability stays its own fact, apart from the attempt
+    _set_addon_status(tmp_path, {"at": "2026-01-03T03:04:05+00:00", "ok": False, "error": "Wealthfolio weg"})
+    block = _addon(client.get("/lookthrough").text)
+    assert "fehlgeschlagen:" in block and "Wealthfolio weg" in block and 'role="alert"' in block
+    _set_addon_status(tmp_path, {"at": "2026-01-04T03:04:05+00:00", "ok": False, "unsupported": True,
+                                 "error": "Wealthfolio kennt den Addon-Speicher erst ab Version 3.11.0."})
+    block = _addon(client.get("/lookthrough").text)
+    assert "Wealthfolio zu alt: der Addon-Speicher kommt erst mit Wealthfolio 3.11.0." in block
+    assert "04.01.2026" in block and 'role="alert"' in block
+
+
+def test_country_and_sector_display_is_not_the_wealthfolio_assignment(tmp_path):
+    from brokersync import config as config_mod
+
+    client, token = _client(tmp_path)
+    client.post("/lookthrough/upload", data={"csrf": token, "asset_id": FUND},
+                files={"file": ("holdings.csv", FILE.encode(), "text/csv")})
+    page = client.get("/lookthrough").text
+    assert "Schreibweisen der Anbieter, wie sie in den Listen stehen" in page
+    assert "ordnet die Namen nicht in Wealthfolios Kategorien ein" in page
+    assert "Deine eigenen Zuordnungen in Wealthfolio sind hier nicht enthalten" in page
+    assert "Erst der Dienst Länder & Sektoren führt beim Schreiben gleichbedeutende Namen" in page
+    assert "nie deine eigenen." in page  # publishing replaces only automatic/own entries, never personal ones
+    assert 'href="/services/taxonomies"' in page and "Der Dienst ist ausgeschaltet." in page
+    config_mod.update(tmp_path, lambda c: c.set_service("taxonomies", True))
+    assert "Der Dienst ist eingeschaltet." in client.get("/lookthrough").text
+    assert config_mod.load(tmp_path).service("taxonomies")  # the state shown came from the service page's switch
+
+
+def test_availability_is_not_a_zero_count_while_the_positions_are_being_read(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.depot.positions.clear()
+    ctx.running.set()
+    ctx.job = "X-Ray"  # the depot read is going on #30: no count is invented meanwhile
+    try:
+        block = _addon(client.get("/lookthrough").text)
+    finally:
+        ctx.running.clear()
+        ctx.job = ""
+    assert "gerade aus Wealthfolio gelesen" in block and "0 ETFs mit Positionsliste" not in block
+
+
+def test_following_the_contextual_service_links_enables_nothing(tmp_path):
+    from brokersync import config as config_mod
+
+    client, _ = _client(tmp_path)
+    client.get("/lookthrough")  # the page carrying the links
+    assert client.get("/services/xray").status_code == 200
+    assert client.get("/services/taxonomies").status_code == 200
+    c = config_mod.load(tmp_path)  # plain GET links: the switches are on their pages alone
+    assert not c.service("xray") and not c.service("taxonomies")
