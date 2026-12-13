@@ -23,3 +23,15 @@ _Avoid_: fund status dict, status keys
 **Unknown booking**:
 A broker event the companion cannot yet classify. The user completes what it is, and a later run books it under the same stable identity.
 _Avoid_: unknown event, unclassified transaction
+
+**Completion**:
+What the user says an unknown booking is (its kind and the fields that kind needs), stored until the next run books it under the booking's own id.
+_Avoid_: completed dict, form data
+
+**Exchange proposal**:
+A paired old-out/new-in suggestion for two unknowns that are one exchange of a position into another security, booked only when the user confirms the cost basis carried over.
+_Avoid_: proposal dict, swap payload
+
+**Cost-basis facts**:
+The old position's cost-basis amount and currency for the removed shares, fetched from Wealthfolio and handed to the completion as plain values.
+_Avoid_: basis tuple, swap result

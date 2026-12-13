@@ -27,21 +27,6 @@ def test_dates_and_times_in_german_time_and_format():
     assert views.money("1234.5") == "1.234,50"
 
 
-def test_unknown_payloads_of_every_adapter_are_described():
-    tr = views.describe_unknown({"eventType": "SPINOFF", "title": "Beispiel AG", "subtitle": "Abspaltung",
-                                 "status": "EXECUTED", "betrag": "-12.5 EUR"})
-    assert tr == {"amount": "-12,50 EUR", "security": "", "shares": "", "text": "Beispiel AG · Abspaltung · EXECUTED"}
-    sc = views.describe_unknown({"type": "SECURITY_TRANSFER", "isin": "IE00TEST0001", "quantity": "3",
-                                 "betrag": "0 EUR", "hinweis": "ohne Gegenstück"})
-    assert (sc["security"], sc["shares"], sc["text"]) == ("IE00TEST0001", "3", "ohne Gegenstück")
-    db = views.describe_unknown({"Umsatzart": "Umtausch", "Bezeichnung": "Test Fonds", "ISIN": "DE000TEST001",
-                                 "Nominal / Stück": "10", "Ausmachender Betrag": "1.234,56"})
-    assert db == {"amount": "1.234,56", "security": "Test Fonds · DE000TEST001", "shares": "10", "text": ""}
-    cd = views.describe_unknown({"betrag": "7.10 EUR", "buchungstext": "Ertrag Fonds"})
-    assert (cd["amount"], cd["text"]) == ("7,10 EUR", "Ertrag Fonds")
-    assert views.describe_unknown(None)["amount"] == ""
-
-
 def test_unknown_page_shows_fields_and_raw_data_only_folded(tmp_path):
     client, _, _ = make(tmp_path)
     first_password(client)

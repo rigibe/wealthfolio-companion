@@ -4,9 +4,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from brokersync.history import COMPLETION_KINDS, completion
-from brokersync.mapping import Accounts, MappingError, to_activities
-from brokersync.model import Kind
+from brokersync import unknown_booking
 from brokersync.state import State
 
 from .fakes import FakeWealthfolio
@@ -15,39 +13,10 @@ from .test_sync import setup
 from .test_web import csrf, make
 
 ISIN = "IE00B4L5Y983"
-ACCOUNTS = Accounts("acc-cash", "acc-depot")
 UNKNOWN_ID = "TEST-20260105-4"  # the fake broker's unknown event on the day of test_sync.ANCHOR
 
-
-def test_a_split_is_one_activity_with_its_ratio_on_the_depot():
-    tx = completion("ev-1", {"kind": "split", "isin": ISIN, "ratio": "0.1", "day": "2026-04-20T08:00:00+00:00",
-                             "name": "Brent 3x Short"})
-    [a] = to_activities(tx, "tr", ACCOUNTS)
-    assert (a["accountId"], a["activityType"], a["amount"], a["quantity"]) == ("acc-depot", "SPLIT", "0.1", "0")
-    assert a["asset"]["symbol"] == ISIN and a["comment"].endswith("[SYNC tr:ev-1]")
-    assert a["activityDate"].startswith("2026-04-20")
-    with pytest.raises(MappingError, match="split ratio"):
-        to_activities(completion("ev-1", {"kind": "split", "isin": ISIN, "ratio": "0", "day": "2026-04-20"}),
-                      "tr", ACCOUNTS)
-
-
-@pytest.mark.parametrize("kind", COMPLETION_KINDS)
-def test_every_kind_books_by_the_booking_model(kind):
-    c = {"kind": kind, "isin": ISIN, "day": "2026-01-05", "shares": "2", "amount": "23.20", "fee": "1",
-         "ratio": "2"}
-    tx = completion("ev-2", c)
-    acts = to_activities(tx, "tr", ACCOUNTS)
-    types = [a["activityType"] for a in acts]
-    expected = {"buy": ["TRANSFER_OUT", "TRANSFER_IN", "BUY"],
-                "sell": ["SELL", "TRANSFER_OUT", "TRANSFER_IN"],
-                "in": ["DEPOSIT", "TRANSFER_OUT", "TRANSFER_IN", "BUY"],
-                "out": ["SELL"],
-                "split": ["SPLIT"]}
-    assert types == expected[kind]
-    if kind == "buy":
-        assert tx.kind == Kind.BUY and (tx.net, tx.gross, tx.fee) == (D("23.20"), D("22.20"), D("1"))
-    if kind == "out":
-        assert acts[0]["amount"] in ("0", "0.00")
+# The kind matrix itself is tested at the unknown-booking module's entries (test_unknown_booking.py);
+# what stays here is the wiring: HTTP form/exchange, storage and the sync booking a completion once.
 
 
 def test_a_completed_unknown_booking_is_booked_once_and_leaves_the_list(tmp_path):
@@ -110,8 +79,9 @@ def test_an_amount_of_zero_is_allowed_and_an_unknown_booking_can_be_ignored(tmp_
 
 
 # ── the proposed exchange of two ISINs (Trade Republic's reverse split into a new instrument) ──────────────────
-PROPOSAL = {"out": {"tx_id": "o1", "isin": ISIN, "name": "Brent Alt", "shares": "25000"},
-            "in": {"tx_id": "n1", "isin": "IE00B4L5Y984", "name": "Brent Neu", "shares": "25"}}
+PROPOSAL = unknown_booking.make_exchange_proposal(
+    unknown_booking.ProposalLeg(tx_id="o1", isin=ISIN, name="Brent Alt", shares="25000"),
+    unknown_booking.ProposalLeg(tx_id="n1", isin="IE00B4L5Y984", name="Brent Neu", shares="25")).to_payload()
 
 
 class _Holdings:

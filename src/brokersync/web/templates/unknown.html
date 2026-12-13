@@ -19,9 +19,9 @@
         <details><summary class="muted">{{ _("Rohdaten") }}</summary><pre>{{ e.payload | tojson(indent=1) }}</pre></details>
         {% if e.raw_type != UNMATCHED_SECURITIES %}<a class="button secondary report" href="{{ report_url(e, adapters[e.broker].label if e.broker in adapters else e.broker, version) }}" target="_blank" rel="noopener noreferrer">{{ _("Fehlerbericht auf GitHub") }}</a>
         {% set c = completions.get(e.broker ~ ":" ~ e.tx_id) %}
-        {% set pr = e.payload.get('proposal') %}
+        {% set pr = exchange_proposal(e.payload) %}
         {% if pr and not c %}
-        <div class="proposal"><p><strong>{{ _("Vorschlag: Tausch") }}</strong> {{ _("{old} ({n_old} Stück) raus, {new} ({n_new} Stück) rein. Der Einstandswert der alten Position kommt aus Wealthfolio und geht auf die neue über – kein Gewinn, kein Verlust. Gebucht wird erst nach deinem Klick.", old=pr.out.name, n_old=pr.out.shares, new=pr['in'].name, n_new=pr['in'].shares) }}</p>
+        <div class="proposal"><p><strong>{{ _("Vorschlag: Tausch") }}</strong> {{ _("{old} ({n_old} Stück) raus, {new} ({n_new} Stück) rein. Der Einstandswert der alten Position kommt aus Wealthfolio und geht auf die neue über – kein Gewinn, kein Verlust. Gebucht wird erst nach deinem Klick.", old=pr.outgoing.name, n_old=pr.outgoing.shares, new=pr.incoming.name, n_new=pr.incoming.shares) }}</p>
           <form method="post" action="/unknown/swap" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="broker" value="{{ e.broker }}"><input type="hidden" name="tx_id" value="{{ e.tx_id }}">
             {% if held.get(e.broker) %}
             <label>{{ _("Alte Position in Wealthfolio") }} <select name="symbol"><option value="">{{ _("automatisch suchen") }}</option>{% for sym, nm in held[e.broker] %}<option value="{{ sym }}">{{ nm }} ({{ sym }})</option>{% endfor %}</select></label>
@@ -40,7 +40,7 @@
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="broker" value="{{ e.broker }}"><input type="hidden" name="tx_id" value="{{ e.tx_id }}">
             <div class="row">
               <label>{{ _("Was ist es?") }} <select name="kind" required>{% for k in kinds %}<option value="{{ k }}">{{ KIND[k] }}</option>{% endfor %}</select></label>
-              <label>ISIN <input type="text" name="isin" value="{{ e.payload.get('isin') or e.payload.get('ISIN') or '' }}" maxlength="12" required></label>
+              <label>ISIN <input type="text" name="isin" value="{{ d.isin_hint }}" maxlength="12" required></label>
               <label>{{ _("Name") }} <input type="text" name="name" value="{{ d.security }}" maxlength="200"></label>
             </div>
             <div class="row">
