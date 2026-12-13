@@ -13,15 +13,15 @@ def _no_issuer_requests(monkeypatch):
     # X-Ray fetches iShares' lists after every run; no test reaches iShares (they answer "not found").
     import httpx
 
-    from brokersync import firds, lookthrough
+    from brokersync import acquisition, firds
 
-    real = lookthrough.Sources
-    monkeypatch.setattr(lookthrough, "PAUSE", 0)
+    real = acquisition.Pass
+    monkeypatch.setattr(acquisition, "PAUSE", 0)
     monkeypatch.setattr(firds, "PAUSE", 0)
-    monkeypatch.setattr(lookthrough, "KNOWN", {})
-    monkeypatch.setattr(lookthrough, "PRODUCTS", {})  # the shipped list: tests ask their own fund finders
-    monkeypatch.setattr(lookthrough, "Sources",
-                        lambda: real(transport=httpx.MockTransport(lambda request: httpx.Response(404))))
+    monkeypatch.setattr(acquisition, "KNOWN", {})
+    monkeypatch.setattr(acquisition, "PRODUCTS", {})  # the shipped list: tests ask their own fund finders
+    monkeypatch.setattr(acquisition, "Pass",
+                        lambda **kw: real(transport=httpx.MockTransport(lambda request: httpx.Response(404))))
 
 
 @pytest.fixture(autouse=True)

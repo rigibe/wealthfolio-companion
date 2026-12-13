@@ -30,6 +30,7 @@ from pathlib import Path
 
 from . import (
     __version__,
+    acquisition,
     appearance,
     coverage,
     crypto,
@@ -167,7 +168,7 @@ class Syncer:
     def __init__(self, data_dir: Path, *, wealthfolio: Callable[[str, str | None], WealthfolioClient] | None = None,
                  notifier: Notifier | None = None, adapters: dict[str, type[BrokerAdapter]] | None = None,
                  logo_source: Callable[[str], logos_mod.LogoDev] | None = None,
-                 fund_sources: Callable[[], lookthrough.Sources] | None = None):
+                 fund_sources: Callable[[], acquisition.Pass] | None = None):
         self.data_dir = Path(data_dir)
         self.vault = Vault(self.data_dir)
         self.state = State(self.data_dir)
@@ -183,7 +184,7 @@ class Syncer:
         self._manual = False  # the current run was started in the UI (a rate limit doesn't hold it back, #149)
         self._progress: dict = {}  # the broker being fetched, for the overview (#104)
         self._logo_source = logo_source or logos_mod.LogoDev
-        self._fund_sources = fund_sources or lookthrough.Sources
+        self._fund_sources = fund_sources or acquisition.Pass
 
     def _consent_existing(self) -> None:
         """Brokers with a ``consent`` set up before it existed (0.23.0, #112): their credentials were saved

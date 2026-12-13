@@ -1,7 +1,7 @@
 # ADR 0001: Synthetic ETF exposure comes from the index constituents
 
-Status: Accepted (Invesco index endpoint implemented in the Companion's `ucits_source` override;
-iShares swap-line handling still pending)
+Status: Accepted (Invesco index endpoint and iShares swap-line marking implemented in the
+Companion's `acquisition` module)
 Date: 2026-12-12
 
 ## Context
@@ -62,8 +62,8 @@ Other, country US) presented without a basket warning.
 For synthetic/swap ETFs, take the **index constituents as the exposure**,
 and the fund's own list only as a fallback when no usable index list
 exists. This applies to Invesco's `holdings/index` endpoint first; the
-same principle already marks Amundi swap baskets (`note: swap`) instead
-of presenting them as exposure. Where an issuer publishes no index list
+same principle already marks Amundi lists as baskets (`note: fund_holdings`)
+instead of presenting them as exposure. Where an issuer publishes no index list
 (iShares), the booked swap file must at least be marked as a basket and
 never presented, row by row, as if it were the index.
 
@@ -77,7 +77,7 @@ never presented, row by row, as if it were the index.
   near-identical), so index-first is safe there too.
 - **Implementation gap:** at the pinned library version Invesco is read
   through `holdings/fund` only, so the Companion overrides that one
-  fetcher (`ucits_source.invesco_holdings`): `holdings/index` first, and
+  fetcher (in acquisition's `Pass.fetch`): `holdings/index` first, and
   `holdings/fund` only when no usable index list answers (the pre-library
   order). A fund-list result keeps the `note: fund_holdings` basket
   warning; an index list carries none. The same change belongs upstream
@@ -90,9 +90,12 @@ never presented, row by row, as if it were the index.
   such a file are the fund list's formatting, not new precision in the
   index list, whose 1-dp weights are the licence's rounding.) For
   iShares there is no
-  index endpoint to prefer: closing that part means recognising the `SPTR`
+  index endpoint to prefer: closing that part meant recognising the `SPTR`
   swap line and marking the list `note: swap` (the +/- basket pairs already
-  net out in `xray.weights()`) until a licensed constituent source exists.
+  net out in `xray.weights()`), until a licensed constituent source exists.
+  Implemented in acquisition: a list whose swap-index line (ticker `SPTR`, or
+  a total-return-index name) carries more than half the weight is marked
+  `note: swap`; the rows are kept unchanged.
 - Country/sector attribution of index lists is coarse (the Invesco file
   carries name, ISIN and weight only); that is unchanged from the fund
   list and needs no new source.
