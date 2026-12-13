@@ -1,0 +1,90 @@
+{% extends "base.html" %}{% from "_icons.html" import icon %}{% block title %}{{ _("Übersicht") }}{% endblock %}
+{% block content %}
+{% set LIGHT = {"green": _("alles in Ordnung"), "yellow": _("bitte ansehen"), "red": _("Handlungsbedarf"), "grey": _("noch kein Abruf")} %}
+<div class="page-head">
+<h1>{{ _("Übersicht") }}</h1>
+<p class="muted">{{ _("Was gerade Aufmerksamkeit braucht, kompakt - und wo es zu tun ist. Geschaltet, abgerufen oder geändert wird auf den verlinkten Seiten.") }}</p>
+</div>
+
+{% if checklist %}
+{% set todo = checklist | rejectattr("done") | list %}
+{% if todo %}
+<div class="card">
+  <h2>{{ _("Einrichtung: {done} von {total} erledigt", done=checklist | rejectattr("optional") | selectattr("done") | list | length, total=checklist | rejectattr("optional") | list | length) }}</h2>
+  <ul class="rows">{% for item in todo %}
+    <li><span class="status {{ 'off' if item.optional else 'warn' }}">{{ _("optional") if item.optional else _("offen") }}</span>
+      <span class="grow"><a href="{{ item.href }}">{{ _(item.text) }}</a></span></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endif %}
+
+{% if needs_attention %}
+<div class="card">
+  <h2>{{ _("Braucht deine Aufmerksamkeit") }}</h2>
+  <ul class="rows">
+  {% if brokers_unavailable %}<li><span class="grow"><a href="/broker">{{ _("Der Broker-Status konnte nicht gelesen werden.") }}</a></span></li>{% endif %}
+  {% if wf_attention %}<li><span class="light red" role="img" aria-label="{{ _('Status: {s}', s=LIGHT['red']) }}"></span><span class="grow">{{ _("Wealthfolio nicht verbunden") }}: <a href="/setup/wealthfolio">{{ _("Wealthfolio verbinden") }}</a></span></li>{% endif %}
+  {% for item in broker_attention %}<li><span class="light {{ item.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[item.light]) }}"></span><span class="grow"><strong>{{ item.label }}</strong>: <a href="{{ item.href }}">{{ item.text }}</a></span></li>{% endfor %}
+  {% for s in services if s.pending and not s.on %}<li><span class="grow"><strong><a href="/services/{{ s.key }}">{{ _(s.name) }}</a></strong> · {{ _("schaltet sich ein, sobald die Einstellungen gespeichert sind") }}{% if s.missing %} · <a href="{{ s.missing[1] }}">{{ _(s.missing[0]) }}</a>{% endif %}</span></li>{% endfor %}
+  {% for s in services if s.on and s.missing %}<li><span class="grow"><strong><a href="/services/{{ s.key }}">{{ _(s.name) }}</a></strong>: <a href="{{ s.missing[1] }}">{{ _(s.missing[0]) }}</a></span></li>{% endfor %}
+  {% if xray_on and xray_status and not xray_status.get("ok") %}<li><span class="grow"><strong><a href="/services/xray">{{ _("X-Ray in Wealthfolio") }}</a></strong>: {{ _("Fehler: {error}", error=xray_status.get("error", "") | redact) }}</span></li>{% endif %}
+  {% if funds.pending %}<li><span class="grow"><a href="/lookthrough">{{ funds.pending_text }}</a></span></li>{% endif %}
+  {% if update %}<li><span class="grow"><a href="/updates">{{ _("Update verfügbar: Version {new}", new=update) }}</a></span></li>{% endif %}
+  {% for n in retired_notices %}<li><span class="grow">{{ _("Den Test-Broker „{label}“ gibt es nicht mehr. Seine {n} Buchungen in Wealthfolio bleiben, bis du sie löschst – Suchbegriff <code>{search}</code> im Kommentar.", label=n.label, n=n.activities, search=n.search) }} <a href="/broker">{{ _("Auf der Seite Broker ausblenden") }}</a></span></li>{% endfor %}
+  {% if sync_off %}<li><span class="grow">{{ _("Broker-Sync ist ausgeschaltet: kein Broker wird abgerufen.") }} <a href="/services">{{ _("Auf der Seite Dienste einschalten") }}</a></span></li>{% endif %}
+  </ul>
+</div>
+{% else %}
+<div class="card" role="status"><h2>{{ _("Gerade kein Handlungsbedarf") }}</h2></div>
+{% endif %}
+
+<div class="card">
+  <h2>{{ _("Broker") }}</h2>
+  {% if brokers_unavailable %}
+  <p class="muted">–</p>
+  {% elif brokers %}
+  <div class="table"><table>
+    <caption class="sr-only">{{ _("Broker und ihr letzter Abruf") }}</caption>
+    <thead><tr><th scope="col">{{ _("Broker") }}</th><th scope="col">{{ _("Status") }}</th><th scope="col">{{ _("Letzter Abruf") }}</th></tr></thead>
+    <tbody>{% for b in brokers %}<tr>
+      <td data-label="{{ _('Broker') }}">{{ b.label }}</td>
+      <td data-label="{{ _('Status') }}"><span class="light {{ b.light }}" role="img" aria-label="{{ _('Status: {s}', s=LIGHT[b.light]) }}" title="{{ LIGHT[b.light] }}"></span> {{ LIGHT[b.light] }}</td>
+      <td data-label="{{ _('Letzter Abruf') }}">{% if b.last %}{{ b.last.started_at | local }}{% else %}{{ _("Noch nie abgerufen") }}{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}
+  <p>{{ _("Noch kein Broker") }}: <a href="/brokers">{{ _("Broker einrichten") }}</a></p>
+  {% endif %}
+  <p><a href="/broker">{{ _("Details auf der Seite Broker") }}</a></p>
+</div>
+
+<div class="card">
+  <h2>{{ _("Dienste") }}</h2>
+  <div class="table"><table>
+    <caption class="sr-only">{{ _("Dienste, ihr Schaltzustand und was ihnen noch fehlt") }}</caption>
+    <thead><tr><th scope="col">{{ _("Dienst") }}</th><th scope="col">{{ _("Status") }}</th><th scope="col">{{ _("Was noch fehlt") }}</th></tr></thead>
+    <tbody>{% for s in services %}<tr>
+      <td data-label="{{ _('Dienst') }}"><a href="/services/{{ s.key }}">{{ _(s.name) }}</a></td>
+      <td data-label="{{ _('Status') }}">{% if s.on %}<span class="status ok">{{ _("ein") }}</span>{% elif s.optional %}<span class="status off">{{ _("optional") }}</span>{% else %}<span class="status off">{{ _("aus") }}</span>{% endif %}{% if s.on and s.optional %} <span class="muted">{{ _("optional") }}</span>{% endif %}</td>
+      <td data-label="{{ _('Was noch fehlt') }}">{% if s.missing %}<a href="{{ s.missing[1] }}">{{ _(s.missing[0]) }}</a>{% elif s.pending %}{{ _("schaltet sich ein, sobald die Einstellungen gespeichert sind") }}{% else %}<span class="muted">–</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p><a href="/services">{{ _("Dienste schalten und einstellen") }}</a></p>
+</div>
+
+<div class="card">
+  <h2>{{ _("X-Ray") }}</h2>
+  {% if funds.state == "reading" %}
+  <p role="status">{{ _("Die Positionen werden gerade gelesen. Die Seite X-Ray zeigt dann, ob eine Positionsliste fehlt.") }}</p>
+  {% elif funds.state == "error" %}
+  <p role="alert">{{ _("Die Positionen konnten nicht gelesen werden.") }}</p>
+  {% elif funds.etfs %}
+  <p>{{ funds.summary }}</p>
+  {% if funds.pending %}<p><a href="/lookthrough">{{ funds.pending_text }}</a></p>{% endif %}
+  {% else %}
+  <p>{{ _("Kein ETF im gelesenen Depot gefunden.") }}</p>
+  {% endif %}
+  <p><a href="/lookthrough">{{ _("Seite X-Ray öffnen") }}</a></p>
+</div>
+{% endblock %}

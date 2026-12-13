@@ -21,7 +21,8 @@
   <a class="brand" href="/"><img class="brand-icon" src="/static/icon.svg" alt="" width="28" height="28"><span class="brand-name">Companion</span> <span class="version">v{{ version }}</span>{% if stage(version) %} <span class="stage">{{ _(stage(version)) }}</span>{% endif %}</a>
   {% if user %}
   <nav class="main" aria-label="{{ _('Hauptmenü') }}">
-    <a href="/"{% if path == "/" or path.startswith("/services/") %} aria-current="page"{% endif %}>{{ icon("toggle") }}<span class="nav-label">{{ _("Dienste") }}</span></a>
+    <a href="/"{% if path == "/" %} aria-current="page"{% endif %}>{{ icon("home") }}<span class="nav-label">{{ _("Übersicht") }}</span></a>
+    <a href="/services"{% if path == "/services" or path.startswith("/services/") %} aria-current="page"{% endif %}>{{ icon("toggle") }}<span class="nav-label">{{ _("Dienste") }}</span></a>
     <a href="/broker"{% if in_broker %} aria-current="page"{% endif %}>{{ icon("bank") }}<span class="nav-label">{{ _("Broker") }}</span>{% if nav_unknown %} <span class="count" aria-label="{{ _('{n} offen', n=nav_unknown) }}">{{ nav_unknown }}</span>{% endif %}</a>
     <a href="/lookthrough"{% if path.startswith("/lookthrough") %} aria-current="page"{% endif %}>{{ icon("layers") }}<span class="nav-label">{{ _("X-Ray") }}</span></a>
     <a href="/settings"{% if in_settings %} aria-current="page"{% endif %}>{{ icon("settings") }}<span class="nav-label">{{ _("Einstellungen") }}</span></a>

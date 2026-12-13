@@ -114,13 +114,15 @@ def _english(tmp_path):
 
 def test_the_english_pages_have_no_german_navigation(tmp_path):
     client, _ = _english(tmp_path)
-    for path, heading in [("/", "Services"), ("/broker", "Brokers"), ("/check", "Check"), ("/security", "Security"),
+    for path, heading in [("/", "Overview"), ("/services", "Services"), ("/broker", "Brokers"),
+                          ("/check", "Check"), ("/security", "Security"),
                           ("/appearance", "Appearance"), ("/settings", "Settings"), ("/unknown", "Unknown bookings")]:
         page = client.get(path).text
         for word in ("Übersicht", "Einstellungen", "Prüfung", "Speichern", "Abruf"):
             assert word not in page, f"{path}: {word}"
         assert "<h1" in page and heading in page, path
-        assert ">Services</span>" in page and ">Brokers</span>" in page and ">Settings</span>" in page
+        assert ">Overview</span>" in page and ">Services</span>" in page and ">Brokers</span>" in page \
+            and ">Settings</span>" in page
     overview = client.get("/broker").text
     assert "Fetch all" in overview and "Fetch now" in overview and "Last runs" in overview
     assert "Balance <strong" in overview

@@ -257,7 +257,7 @@ def test_navigation_groups_the_settings(tmp_path):
     first_password(client)
     page = client.get("/").text
     nav = re.search(r'<nav class="main" aria-label="Hauptmenü">(.*?)</nav>', page, re.S).group(1)
-    assert re.findall(r'<a href="([^"]+)"', nav) == ["/", "/broker", "/lookthrough", "/settings"]
+    assert re.findall(r'<a href="([^"]+)"', nav) == ["/", "/services", "/broker", "/lookthrough", "/settings"]
     assert 'class="count"' not in nav and 'class="subnav"' not in page
 
     index = client.get("/settings").text
@@ -486,7 +486,7 @@ def test_first_page_has_a_language_switch_and_service_pages_a_way_back(tmp_path)
     # no longer open once a password exists
     r = client.post("/setup-language", data={"csrf": csrf(client, "/"), "language": "de"}, follow_redirects=False)
     assert r.headers["location"] == "/login" and config_mod.load(tmp_path).ui_language == "en"
-    assert 'href="/">← Services</a>' in client.get("/services/logos").text
+    assert 'href="/services">← Services</a>' in client.get("/services/logos").text
 
 
 def test_an_installation_with_the_removed_n26_broker_is_cleaned_up(tmp_path):

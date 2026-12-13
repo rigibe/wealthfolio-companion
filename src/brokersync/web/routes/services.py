@@ -1,5 +1,6 @@
-"""The page *Dienste* (#145), the start page: what the service writes into Wealthfolio, each switched on and off;
-and one page per service (#151, ``/services/<key>``): head with the switch, status, settings, actions.
+"""The page *Dienste* (#145, ``/services``): the central control for what the services write or publish into
+Wealthfolio, each switched on and off here alone; and one page per service (#151, ``/services/<key>``): head
+with the switch, status, settings, actions. The start page (``/``) is the overview (``routes/overview.py``).
 
 A service that still lacks something (Wealthfolio, a broker, a key) is not switched on: the user is sent to its
 page, which says what is missing, and it turns on by itself once that is saved (``settle``, called on every page
@@ -78,7 +79,7 @@ def settle(request: Request, ctx: AppContext) -> None:
                                 "level": "ok"}
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("/services", response_class=HTMLResponse)
 def services_page(request: Request, ctx: Ctx):
     c = ctx.cfg()
     services = [{"key": key, "name": name, "text": text, "on": c.service(key)} for key, name, text in SERVICES]
@@ -90,9 +91,9 @@ def services_page(request: Request, ctx: Ctx):
 @router.post("/services/{key}")
 def services_switch(request: Request, ctx: Ctx, key: str, back: str = Form("")):
     if key not in NAMES:
-        return redirect(request, "/", tr(request, "Unbekannter Dienst."), "error")
+        return redirect(request, "/services", tr(request, "Unbekannter Dienst."), "error")
     page = f"/services/{key}"
-    to = page if back == "page" else "/"
+    to = page if back == "page" else "/services"
     c = ctx.cfg()
     name = tr(request, NAMES[key])
     if c.service(key):
@@ -213,7 +214,7 @@ def render(request: Request, ctx: AppContext, key: str, *, errors: dict | None =
 @router.get("/services/{key}", response_class=HTMLResponse)
 def service_page(request: Request, ctx: Ctx, key: str):
     if key not in NAMES:
-        return redirect(request, "/", tr(request, "Unbekannter Dienst."), "error")
+        return redirect(request, "/services", tr(request, "Unbekannter Dienst."), "error")
     return render(request, ctx, key)
 
 
@@ -373,7 +374,7 @@ def _job(ctx: AppContext, work: Callable[[AppContext, str], tuple[str, str]]) ->
 def service_run(request: Request, ctx: Ctx, key: str):
     """*Jetzt ausführen*: the service's step now, the same code a run calls, in the background."""
     if key not in RUNS:
-        return redirect(request, "/", tr(request, "Unbekannter Dienst."), "error")
+        return redirect(request, "/services", tr(request, "Unbekannter Dienst."), "error")
     page = f"/services/{key}"
     c = ctx.cfg()
     if not c.service(key) or missing(ctx, key, c):
@@ -403,7 +404,7 @@ REMOVES = {"taxonomies": _remove_taxonomies, "xray": _remove_xray}
 def service_remove(request: Request, ctx: Ctx, key: str, confirm: str = Form("")):
     """*Aus Wealthfolio entfernen*: only what the service wrote itself, and the service switched off."""
     if key not in REMOVES:
-        return redirect(request, "/", tr(request, "Unbekannter Dienst."), "error")
+        return redirect(request, "/services", tr(request, "Unbekannter Dienst."), "error")
     page = f"/services/{key}"
     if confirm != "1":
         return redirect(request, page, tr(request, "Bitte zum Entfernen bestätigen."), "error")

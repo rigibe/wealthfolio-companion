@@ -40,9 +40,9 @@ def test_every_service_page_shows_head_status_settings_and_actions_in_that_order
         assert f'action="/services/{key}"' in page and 'role="switch"' in page, key
         head, status, actions = (page.index('name="back"'), page.index(">Status</h2>"), page.index(">Aktionen</h2>"))
         assert head < status < actions, key
-        assert 'href="/">← Dienste</a>' in page and page.index("← Dienste") < head, key  # the way back
+        assert 'href="/services">← Dienste</a>' in page and page.index("← Dienste") < head, key  # the way back
         nav = page.split('<nav class="main"')[1]
-        assert 'aria-current="page"' in nav.split('href="/"')[1][:30]  # under Dienste in the header
+        assert 'aria-current="page"' in nav.split('href="/services"')[1][:40]  # under Dienste in the header
     page = client.get("/services/sync").text
     assert "Testbroker" in page and 'class="light' in page and 'href="/brokers"' not in page  # #180
     assert 'href="/security"' in page and 'action="/run"' in page
