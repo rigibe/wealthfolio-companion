@@ -15,9 +15,8 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from ... import __version__, container, crypto, meta_keys, redact, retired, swap, updates
+from ... import __version__, container, crypto, meta_keys, redact, retired, swap, unknown_booking, updates
 from ... import config as config_mod
-from ...history import COMPLETION_KINDS
 from ...sync import AlreadyRunning, is_running
 from ...wealthfolio import WealthfolioError
 from .. import inputs, views
@@ -221,13 +220,13 @@ def unknown_page(request: Request, ctx: Ctx):
     events = ctx.state.unknown_events()
     return ctx.render(request, "unknown.html", events=events,
                       completions={f"{b}:{t}": c for (b, t), c in ctx.state.completions().items()},
-                      kinds=COMPLETION_KINDS, held=_held_positions(ctx, events))
+                      kinds=unknown_booking.COMPLETION_KINDS, held=_held_positions(ctx, events))
 
 
 def _held_positions(ctx: AppContext, events: list[dict]) -> dict[str, list[tuple[str, str]]]:
     """For each broker with an exchange proposal: what its securities account holds, to pick the old position
     from. Empty when Wealthfolio does not answer (the page then offers a field to type the symbol)."""
-    brokers = {e["broker"] for e in events if (e["payload"] or {}).get("proposal")}
+    brokers = {e["broker"] for e in events if unknown_booking.parse_proposal(e["payload"] or {})}
     if not brokers:
         return {}
     c, out = ctx.cfg(), {}
@@ -243,9 +242,29 @@ def _held_positions(ctx: AppContext, events: list[dict]) -> dict[str, list[tuple
     return out
 
 
-# What each kind needs besides the ISIN (#132).
-_NEEDS = {"buy": ("shares", "amount"), "sell": ("shares", "amount"), "in": ("shares", "amount"),
-          "out": ("shares",), "split": ("ratio",)}
+# The unknown-booking module's verdicts as this page's texts (field labels are UI text keys).
+_FIELD_LABELS = {"shares": N_("Stückzahl"), "amount": N_("Betrag"), "fee": N_("Gebühr"), "tax": N_("Steuer"),
+                 "ratio": N_("Verhältnis"), "name": N_("Name"), "isin": N_("ISIN")}
+
+
+def _completion_error(request: Request, e: unknown_booking.Rejected) -> str:
+    """The flash text for a completion the unknown-booking module rejected, in the page's language."""
+    label = _FIELD_LABELS.get(e.field, e.field)
+    if e.code == "invalid_kind":
+        message = inputs.Invalid(N_("Bitte wählen, was die Buchung ist."))
+    elif e.code == "invalid_isin":
+        message = inputs.Invalid(N_("Keine gültige ISIN (12 Zeichen, Prüfziffer)."))
+    elif e.code == "not_positive":  # shares and a split's ratio - and an exchange's cost basis - must be > 0
+        message = inputs.Invalid(N_("Stückzahl und Verhältnis müssen größer 0 sein."))
+    elif e.code == "missing":
+        message = inputs.Invalid("{label}: bitte angeben.", label=label)
+    elif e.code == "too_long":
+        message = inputs.Invalid("{label}: höchstens {max_len} Zeichen.", label=label, max_len=e.max_len)
+    elif e.code == "control":
+        message = inputs.Invalid("{label}: enthält Steuerzeichen.", label=label)
+    else:  # invalid_number (and anything else of a numeric field): as the number checks answered before
+        message = inputs.Invalid("{label}: bitte als Zahl angeben.", label=label)
+    return message.text(language(request))
 
 
 @router.post("/unknown/complete")
@@ -266,26 +285,13 @@ async def unknown_complete(request: Request, ctx: Ctx):
         ctx.event(request, "unknown_ignore", broker=broker, detail=event["raw_type"])
         return redirect(request, "/unknown",
                         tr(request, "Ignoriert - die Buchung wird nicht mehr angezeigt und nie gebucht."))
-    kind = str(form.get("kind", ""))
     try:
-        if kind not in _NEEDS:
-            raise inputs.Invalid(N_("Bitte wählen, was die Buchung ist."))
-        # shortcut: always EUR - unknown payloads rarely name a currency; a field for it once a broker needs one.
-        data: dict = {"kind": kind, "isin": inputs.isin(str(form.get("isin", ""))), "day": event["occurred_at"],
-                      "currency": "EUR", "name": inputs.text(str(form.get("name") or ""), N_("Name"), max_len=200)}
-        for field, label in (("shares", N_("Stückzahl")), ("amount", N_("Betrag")), ("fee", N_("Gebühr")),
-                             ("tax", N_("Steuer")), ("ratio", N_("Verhältnis"))):
-            raw = str(form.get(field) or "").strip()
-            if raw:
-                data[field] = str(inputs.decimal(raw, label, minimum=Decimal(0)))
-            elif field in _NEEDS[kind]:
-                raise inputs.Invalid("{label}: bitte angeben.", label=label)
-        # An amount of 0 is fine (free shares, a sale at 0); shares and the ratio must be positive.
-        if any(Decimal(data[f]) <= 0 for f in _NEEDS[kind] if f != "amount"):
-            raise inputs.Invalid(N_("Stückzahl und Verhältnis müssen größer 0 sein."))
-    except inputs.Invalid as e:
-        return redirect(request, "/unknown", e.text(language(request)), "error")
-    ctx.state.add_completion(broker, tx_id, data)
+        done = unknown_booking.complete_form(tx_id, event["occurred_at"],
+                                             {f: str(form.get(f) or "") for f in
+                                              ("kind", "isin", "name", "shares", "amount", "fee", "tax", "ratio")})
+    except unknown_booking.Rejected as e:
+        return redirect(request, "/unknown", _completion_error(request, e), "error")
+    ctx.state.add_completion(broker, tx_id, done.data)
     return redirect(request, "/unknown", tr(request, "Gespeichert - der nächste Abruf bucht es."))
 
 
@@ -296,8 +302,8 @@ async def unknown_swap(request: Request, ctx: Ctx):
     form = await request.form()
     broker, tx_id = str(form.get("broker", "")), str(form.get("tx_id", ""))
     events = {e["tx_id"]: e for e in ctx.state.unknown_events(broker)} if broker else {}
-    proposal = (events.get(tx_id) or {}).get("payload", {}).get("proposal")
-    legs = [events.get(proposal[s]["tx_id"]) for s in ("out", "in")] if proposal else [None]
+    proposal = unknown_booking.parse_proposal((events.get(tx_id) or {}).get("payload"))
+    legs = [events.get(done.tx_id) for done in proposal.legs()] if proposal else [None]
     if not proposal or None in legs:
         return redirect(request, "/unknown", tr(request, "Diese Buchung ist nicht mehr offen."), "error")
     c = ctx.cfg()
@@ -305,14 +311,20 @@ async def unknown_swap(request: Request, ctx: Ctx):
     try:
         if b is None or not b.portfolio_account_id:
             raise swap.SwapError("account")
-        out, new = proposal["out"], proposal["in"]
-        shares = Decimal(out["shares"])
+        out = proposal.outgoing
+        shares = Decimal(out.shares)
         with ctx.wf_client(c) as wf:
-            known = ctx.state.assets(broker).get(out["isin"]) or {}
-            ids = swap.asset_ids(wf, known, out["isin"])
+            known = ctx.state.assets(broker).get(out.isin) or {}
+            ids = swap.asset_ids(wf, known, out.isin)
             typed = inputs.symbol(str(form["symbol"])) if str(form.get("symbol") or "").strip() else ""
-            amount, currency = swap.cost_basis(wf, b.portfolio_account_id, ids, out["isin"], out["name"], shares,
+            amount, currency = swap.cost_basis(wf, b.portfolio_account_id, ids, out.isin, out.name, shares,
                                                typed)
+        # The cost-basis facts enter the completion as values; storage stays the route's.
+        done = unknown_booking.complete_exchange(
+            proposal, {done.tx_id: events[done.tx_id]["occurred_at"] for done in proposal.legs()},
+            amount=amount, currency=currency)
+    except unknown_booking.Rejected as e:
+        return redirect(request, "/unknown", _completion_error(request, e), "error")
     except (swap.SwapError, WealthfolioError, InvalidOperation, inputs.Invalid) as e:
         if isinstance(e, inputs.Invalid):
             return redirect(request, "/unknown", e.text(language(request)), "error")
@@ -322,10 +334,8 @@ async def unknown_swap(request: Request, ctx: Ctx):
                "account": N_("Das Depotkonto des Brokers ist nicht eingestellt.")}.get(str(e))
         shown = tr(request, why) if why else str(e)
         return redirect(request, "/unknown", f"{shown} {getattr(e, 'detail', '')}".strip(), "error")
-    for kind, n in (("swap_out", out), ("swap_in", new)):
-        ctx.state.add_completion(broker, n["tx_id"], {
-            "kind": kind, "isin": n["isin"], "day": events[n["tx_id"]]["occurred_at"], "currency": currency,
-            "name": n["name"][:200], "shares": n["shares"], "amount": str(amount)})
+    for completion in done:
+        ctx.state.add_completion(broker, completion.transaction.id, completion.data)
     return redirect(request, "/unknown", tr(request, "Gespeichert - der nächste Abruf bucht den Tausch."))
 
 

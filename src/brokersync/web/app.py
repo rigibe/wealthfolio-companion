@@ -28,7 +28,7 @@ from jinja2 import pass_context
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import crypto, redact
+from .. import crypto, redact, unknown_booking
 from .. import state as state_mod
 from ..adapters import ADAPTERS, BrokerAdapter
 from ..notify import Notifier
@@ -182,7 +182,8 @@ def _templates() -> Jinja2Templates:
     templates.env.filters["money"] = pass_context(lambda c, v: views.money(v, c.get("lang", "de")))
     # The UI's texts in the page's language (#87): ``{{ _("Speichern") }}``, see ``web/i18n.py``.
     templates.env.globals["_"] = i18n.template_gettext
-    templates.env.globals["describe_unknown"] = views.describe_unknown
+    templates.env.globals["describe_unknown"] = unknown_booking.describe
+    templates.env.globals["exchange_proposal"] = unknown_booking.parse_proposal
     # What the footer and *Sicherheit* may claim (#94): the database only where SQLCipher is there.
     templates.env.globals["db_encrypted"] = lambda: state_mod.ENCRYPTED
     templates.env.globals["report_url"] = views.report_url
