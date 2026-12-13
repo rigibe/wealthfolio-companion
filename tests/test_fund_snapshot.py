@@ -5,6 +5,7 @@ import json
 from decimal import Decimal as D
 
 from brokersync import acquisition, meta_keys
+from brokersync.acquisition import ListNote
 from brokersync.fund_snapshot import FundSnapshot, ListOrigin
 from brokersync.lookthrough import Depot
 from brokersync.state import State
@@ -48,6 +49,24 @@ def test_facts_answer_issuer_fundness_ter_and_breakdowns_for_a_listed_fund(tmp_p
     assert fact.finanzfluss_regions == (("FR", D(1)),) and fact.finanzfluss_sectors == (("IT", D(1)),)
     assert fact.fallback_used == ("regions",)
     assert (fact.ter, fact.ter_source) == (D("0.002"), "iShares") and fact.manual_ter is None
+
+
+def test_the_note_keeps_its_stored_sentinels_at_the_snapshot_edge(tmp_path, seed_fund):
+    # Acquisition produces the closed ListNote set, stored as its plain value; at the snapshot edge the
+    # stored spellings keep their meanings exactly: "" is a recorded plain list (ListNote.PLAIN),
+    # a missing note is None (never recorded - the addon emits null for it), and any other stored
+    # string passes through untouched, as merge semantics always have.
+    state = State(tmp_path)
+    seed_fund(state, "world", "World", LINES, status="ok", issuer="iShares", note="")
+    seed_fund(state, "ubs", "UBS", LINES, status="upload", issuer="Upload")  # no note recorded
+    seed_fund(state, "vanguard", "VW", LINES, status="ok", issuer="Vanguard", note="previous")
+    snap = FundSnapshot(state, _depot())
+    assert snap.facts("world").note is ListNote.PLAIN and snap.facts("world").note == ""
+    assert snap.facts("ubs").note is None
+    assert snap.facts("vanguard").note == "previous"
+    # And recording a fetch stores the enum's plain value, byte for byte as before.
+    snap.record_fetch("world", _fetched(note=ListNote.SWAP))
+    assert _raw(state, "world")["note"] == "swap"
 
 
 def test_the_manual_ter_wins_and_clearing_it_brings_the_issuers_back(tmp_path, seed_fund):

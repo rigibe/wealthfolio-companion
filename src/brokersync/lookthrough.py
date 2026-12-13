@@ -309,7 +309,7 @@ def _update(state: State, depot: Depot, sources: acquisition.Pass, force: bool, 
             result.fetched += 1
     _fill_ters(snapshot, sources, deadline, only, force)
     record(state, fetched=result.fetched, none=result.none, failed=len(result.errors),
-           finder=sources.finder_error)
+           finder=sources.summary().finder_error)
     return result
 
 

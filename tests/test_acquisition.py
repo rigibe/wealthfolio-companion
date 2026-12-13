@@ -162,6 +162,32 @@ def test_fetch_ishares_swap_note_needs_a_dominant_swap_index_line_not_just_a_lar
         passed.close()
 
 
+def test_fetch_ishares_swap_note_recognises_a_total_return_index_name_without_the_sptr_ticker():
+    # ADR 0001's evidence names the line by ticker *and* name ("SPTR", "S&P 500 TOTAL RETURN INDEX 500");
+    # the name arm exists because the library may not supply a ticker for it - then its key is the
+    # upper-cased name, never SPTR. A total-return index is not a security a physical fund holds, so a
+    # dominant line named so is the swap index just the same.
+    rows = [("S&P 500 TOTAL RETURN INDEX 500", "", None, 99.0)] + \
+           [(f"EXAMPLE {n}", f"T{n}", None, 0.25) for n in range(4)]
+    passed = _ishares_pass(rows, isin="IE00BMTX1Y45")
+    try:
+        assert passed.fetch("IE00BMTX1Y45", by="iShares").note == "swap"
+    finally:
+        passed.close()
+
+
+def test_fetch_ishares_swap_note_needs_dominance_also_for_a_total_return_index_name():
+    # The guard is dominance (> half the stated weight), by either arm: a total-return-index-named line
+    # that does not dominate marks nothing.
+    rows = [("S&P 500 TOTAL RETURN INDEX 500", "", None, 10.0)] + \
+           [(f"EXAMPLE {n}", f"T{n}", None, 22.5) for n in range(4)]
+    passed = _ishares_pass(rows, isin="IE00B4L5Y983")
+    try:
+        assert passed.fetch("IE00B4L5Y983", by="iShares").note == ""
+    finally:
+        passed.close()
+
+
 def test_rate_limit_ends_the_pass_and_further_requests_are_refused_without_issuing():
     asked = []
 
