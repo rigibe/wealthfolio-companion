@@ -20,7 +20,7 @@ import json
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import __version__, fund_snapshot, lookthrough, meta_keys
+from . import __version__, acquisition, fund_snapshot, lookthrough, meta_keys
 from .lookthrough import Depot
 from .redact import redact
 from .state import State
@@ -112,7 +112,11 @@ def build(state: State, depot: Depot, isins: dict[str, str], generation: int) ->
             built.parts[part_key(h, generation, i)] = value
         built.index["funds"][p["id"]] = {
             "h": h, "name": p["name"], "isin": isin, "issuer": fact.issuer or None,
-            "fetched_at": fact.fetched_at, "source": fact.list_origin.value, "note": fact.note,
+            # The contract's note is the stored spelling: a ListNote maps to its value, while None
+            # (never recorded) and any other stored string pass through exactly as they were emitted
+            # (null / untouched) - the frozen bytes do not change with the enum inside.
+            "fetched_at": fact.fetched_at, "source": fact.list_origin.value,
+            "note": fact.note.value if isinstance(fact.note, acquisition.ListNote) else fact.note,
             "ter": str(fact.ter) if fact.ter else None,
             "ter_source": _ter_source(fact.ter_source) if fact.ter else None, "lines": len(lines),
             "coverage": str(sum((Decimal(line[2]) for line in lines), Decimal(0))),

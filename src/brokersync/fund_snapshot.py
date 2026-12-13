@@ -16,6 +16,16 @@ write): no migration, and a dict written by an older version still reads correct
 
 ``prepared`` hands the facts to the exposure module in its own input shape; ``holdings`` is the one
 join the X-Ray findings need (a fund with its list, any other position a stock of its own).
+
+Design record (#22 ticket 3, design-it-twice): the chosen interface is the prebuilt snapshot —
+``FundSnapshot(state, depot)`` joined once, one read type (``PositionFacts``), named recording verbs
+(no generic patch), plus only the two join-shaped projections ``holdings()`` and ``any_funds``.
+Rejected: granular per-fact queries with injectable resolvers (the interface would mirror the
+implementation and the combinations — missing reason, origin, TER source — would drift back into
+callers); task-shaped bulk views such as ``page()``/``addon_entries()`` (they bake the page's display
+policy into the snapshot and leak the X-Ray addon's contract mapping into it — the addon keeps owning
+its mapping from the facts' ``list_origin``/``ter_source``). The depot is supplied by the caller:
+reading it from Wealthfolio and the web cache stay outside, and the stored format is unchanged.
 """
 
 from __future__ import annotations
@@ -29,7 +39,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from . import acquisition, exposure, meta_keys, xray
-from .acquisition import UCITS_ISSUERS, FetchResult
+from .acquisition import UCITS_ISSUERS, FetchResult, ListNote
 from .state import State, now
 from .xray import Constituent
 
@@ -94,6 +104,19 @@ def _share(saved) -> Decimal | None:
     return Decimal(str(saved)) if saved not in (None, "") else None
 
 
+def _stored_note(saved) -> ListNote | str | None:
+    """A stored list ``note`` as a fact: the three spellings acquisition writes read as ``ListNote``;
+    ``None`` (never recorded) stays ``None`` — the X-Ray addon contract emits it as null, so folding it
+    into ``ListNote.PLAIN`` would change those bytes; any other stored string (a hand-edited or older
+    dict) passes through untouched at this storage edge, as the merge semantics always have."""
+    if saved is None:
+        return None
+    try:
+        return ListNote(str(saved))
+    except ValueError:
+        return str(saved)
+
+
 @dataclass(frozen=True)
 class PositionFacts:
     """Everything held for one depot position. ``issuer``/``is_fund`` follow the precedence the page,
@@ -109,7 +132,9 @@ class PositionFacts:
     status: str  # ok | upload | none | error, "" when never recorded
     source: str  # the stored source of the list, "" when none
     list_origin: ListOrigin
-    note: str | None  # swap | fund_holdings | "", None when never recorded
+    # ListNote for the spellings acquisition writes, None when never recorded (the addon emits null
+    # for it), any other stored string untouched - see _stored_note.
+    note: ListNote | str | None
     last_error: str
     checked_at: str | None  # when the status was last recorded
     fetched_at: str | None  # when the listed constituents were stored
@@ -192,7 +217,7 @@ class FundSnapshot:
         return PositionFacts(
             asset_id=asset_id, name=name, isin=isin, issuer=issuer, is_fund=is_fund, has_list=has_list,
             status=st.get("status") or "", source=st.get("source") or "", list_origin=origin,
-            note=st.get("note"), last_error=st.get("error") or "", checked_at=st.get("at"),
+            note=_stored_note(st.get("note")), last_error=st.get("error") or "", checked_at=st.get("at"),
             fetched_at=fund["at"] if fund else None, listed_name=fund["name"] if fund else None,
             constituents=tuple(Constituent(k, n, Decimal(w), co, se, cu) for k, n, w, co, se, cu in rows_),
             constituent_rows=tuple(tuple(str(cell) for cell in row) for row in rows_),
@@ -200,8 +225,6 @@ class FundSnapshot:
             issuer_breakdown=tuple((str(code), str(weight)) for code, weight in st.get("regions") or []),
             finanzfluss_regions=_pairs(st.get("ff_regions")), finanzfluss_sectors=_pairs(st.get("ff_sectors")),
             fallback_used=tuple(st.get("from_finanzfluss") or []), missing_reason=reason)
-
-    __getitem__ = facts
 
     def all(self) -> tuple[PositionFacts, ...]:
         """The facts of every depot position, in depot order."""
@@ -248,7 +271,7 @@ class FundSnapshot:
         and TER (only when the fetch read one)."""
         self._record_fund(asset_id, rows(fetched.constituents))
         values: dict = {"status": "ok", "source": fetched.source, "error": "",
-                        "lines": len(fetched.constituents), "product": None, "note": fetched.note,
+                        "lines": len(fetched.constituents), "product": None, "note": fetched.note.value,
                         "regions": [[fetched.fund_country, "1"]] if fetched.fund_country else []}
         if fetched.ter is not None:
             values |= {"ter": str(fetched.ter), "ter_source": fetched.source, "ter_at": now()}

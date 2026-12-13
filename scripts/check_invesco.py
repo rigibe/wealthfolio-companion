@@ -3,15 +3,15 @@
 
 from decimal import Decimal
 
-from brokersync.acquisition import NoSource, Pass, SourceError
+from brokersync.acquisition import ListNote, NoSource, Pass, SourceError
 
 ISIN = "IE000716YHJ7"  # public library contract example
 
 
 def main() -> int:
-    passed = Pass(timeout=15)
+    fetch_pass = Pass(timeout=15)
     try:
-        result = passed.fetch(ISIN, by="Invesco")
+        result = fetch_pass.fetch(ISIN, by="Invesco")
     except NoSource:
         print(f"Invesco {ISIN}: unavailable (no usable holdings); no data changed")
         return 1
@@ -19,8 +19,8 @@ def main() -> int:
         print(f"Invesco {ISIN}: unavailable ({e}); no data changed")
         return 1
     finally:
-        passed.close()
-    kind = "fund" if result.note == "fund_holdings" else "index"
+        fetch_pass.close()
+    kind = "fund" if result.note is ListNote.FUND_HOLDINGS else "index"
     total = sum((c.weight for c in result.constituents), Decimal(0))
     print(f"Invesco {ISIN}: {len(result.constituents)} holdings ({kind} list), {total * 100:.2f}% total")
     return 0

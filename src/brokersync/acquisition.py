@@ -7,10 +7,11 @@ fields read after the fact.
 
 Direct fetches (the iShares fund finder, Finanzfluss, the finder-id lookups) and fetches through
 the pinned ``ucits-etf-issuer-holdings`` library share the one transport below; the library is an
-internal adapter detail, reached only through ``_LibraryTransport``. Two response-size caps are
-preserved as adapter-level detail inside that transport: the direct path has always read at most
-``MAX_BYTES`` (20 MiB) and the library path at most ``LIBRARY_MAX_BYTES`` (50 MiB, needed by large
-iShares documents), so neither path's effective cap changes.
+internal adapter detail, reached only through ``_LibraryTransport``. The transport's mechanism is
+single (``_send``: pacing, the 429 latch, streaming), but its two caps are deliberately per-edge
+policy, defined together at ``MAX_BYTES``/``LIBRARY_MAX_BYTES``: the direct edge reads at most 20 MiB
+as it always has, the library edge at most 50 MiB (large iShares documents), so neither edge's
+effective cap changes — see the comment there for why they stay ununified.
 
 Invesco is read from its index list first (ADR 0001): the pinned library reads ``holdings/fund``
 only, which for a swap ETF is the collateral basket, so the index endpoint is asked first and the
@@ -28,6 +29,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -47,8 +49,15 @@ HOSTS = ("www.ishares.com", "www.blackrock.com", "etf.dws.com", "etf.deutsche-am
          "dng-api.invesco.com", "www.vanguard.co.uk", "www.vaneck.com", "europe.ark-funds.com",
          "fundcentres.lgim.com", "fundcentres.landg.com", "hanetf.com", "www.finanzfluss.de")
 BROWSER = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
-MAX_BYTES = 20 * 1024 * 1024  # the direct fetches' cap
-LIBRARY_MAX_BYTES = 50 * 1024 * 1024  # the library path's cap (was ISHARES_MAX_BYTES: every library request)
+# One guarded transport (``Pass._send`` below), two response-size caps — deliberately not unified into
+# one value. The *mechanism* cannot diverge: every request, direct or through the pinned library, is
+# paced, 429-latched and streamed against its cap by that one method. The two *values* are per-edge
+# policy preserved from before this module existed: direct fetches have always read at most 20 MiB,
+# the library path at most 50 MiB (large iShares SpreadsheetML documents need it). Unifying down to
+# 20 MiB would refuse those large library documents; unifying up to 50 MiB would loosen every direct
+# fetch. Changing either value is a behaviour decision per edge, not a refactor of the transport.
+MAX_BYTES = 20 * 1024 * 1024  # the direct edge's cap
+LIBRARY_MAX_BYTES = 50 * 1024 * 1024  # the library edge's cap (was ISHARES_MAX_BYTES: every library request)
 PAUSE = 1.5  # seconds between two requests to an issuer: iShares answers a burst with HTTP 429
 UCITS_ISSUERS = frozenset({"iShares", "Xtrackers", "SPDR", "Amundi", "Invesco", "Vanguard"})
 INVESCO = "https://dng-api.invesco.com/cache/v1/accounts/en_GB/shareclasses/{isin}/holdings/{kind}"
@@ -97,7 +106,15 @@ def _from_library(fund: Fund) -> tuple[Constituent, ...]:
 
 def _is_swap_line(line: Constituent) -> bool:
     """A swap-index line: ticker ``SPTR`` (its key is ``SPTR`` or ``SPTR:<exchange>``), or a name
-    naming a total-return index — whichever field the source supplied."""
+    naming a total-return index — whichever field the source supplied.
+
+    Both arms are ADR 0001's evidence, not a guess: the checked iShares swap file
+    (``IE00BMTX1Y45``, 2026-12-12) names its one swap line ``SPTR`` / "S&P 500 TOTAL RETURN INDEX 500"
+    at +99.94418 %. The name arm exists because the library may supply no ticker for that line — then
+    its key is the upper-cased name, never ``SPTR`` — and because a total-return index is not a security
+    a physical fund holds, so a dominant line named so is the swap index either way. Dominance itself
+    is the guard (see ``_is_swap_list``): a named line carrying at most half the weight marks nothing.
+    """
     return line.key == "SPTR" or line.key.startswith("SPTR:") or "TOTAL RETURN INDEX" in line.name.upper()
 
 
@@ -241,17 +258,44 @@ def _only_sources(request: httpx.Request) -> None:
         raise httpx.UnsupportedProtocol(f"Anfrage an {request.url.host} abgelehnt")
 
 
+class ListNote(StrEnum):
+    """What kind of list a fetch returned, as the stored ``note`` names it: ``PLAIN`` for a plain
+    holdings list, ``FUND_HOLDINGS`` for a fund's own (basket) list and ``SWAP`` for an iShares list
+    recognised as a swap basket. String-valued so it compares equal to the stored spellings, but the
+    closed set is the type: acquisition only ever produces these three. The stored meta and the X-Ray
+    addon contract keep the plain strings — the snapshot stores ``note.value`` and the addon maps back
+    (see ``fund_snapshot.PositionFacts`` for the legacy spellings that pass through untouched)."""
+
+    PLAIN = ""
+    FUND_HOLDINGS = "fund_holdings"
+    SWAP = "swap"
+
+
 @dataclass(frozen=True)
 class FetchResult:
-    """One fund's fetch, whole: what the list is and where it comes from. ``note`` is ``""`` for a
-    plain holdings list, ``"fund_holdings"`` for a fund's own (basket) list and ``"swap"`` for an
-    iShares list recognised as a swap basket. ``ter`` is a share (0.002 = 0.20 %); ``fund_country``
-    is the one country a single-country fund's issuer names, as it names it."""
+    """One fund's fetch, whole: what the list is and where it comes from. ``ter`` is a share
+    (0.002 = 0.20 %); ``fund_country`` is the one country a single-country fund's issuer names, as it
+    names it."""
     constituents: tuple[Constituent, ...]
     source: str
-    note: str = ""
+    note: ListNote = ListNote.PLAIN
     ter: Decimal | None = None
     fund_country: str | None = None
+
+    def __post_init__(self) -> None:
+        # A plain string is coerced (tests and older callers spell the stored value); anything else
+        # is a programming error the boundary refuses rather than storing.
+        object.__setattr__(self, "note", ListNote(self.note))
+
+
+@dataclass(frozen=True)
+class PassSummary:
+    """What a finished pass has to report about itself, returned as one value by ``Pass.summary``
+    instead of being read off mutable pass fields after the fact. ``finder_error`` is why the iShares
+    fund finder gave no products this pass (``""`` when it answered, or was never asked): an unknown
+    ISIN may still be an iShares'."""
+
+    finder_error: str = ""
 
 
 class _LibraryTransport:
@@ -296,12 +340,17 @@ class Pass:
         self._finder_ok = False  # one fund finder answered with products this pass
         self._known_ter: dict[str, Decimal] = {}
         self._known_country: dict[str, str] = {}  # iShares' fund finder: the one country a fund invests in
-        self.finder_error = ""  # why the fund finder gave no products this pass: an unknown ISIN may still be iShares'
+        self._finder_error = ""  # why the fund finder gave no products this pass; reported via summary()
         self._limited = ""  # an issuer said "too many requests" (429): nothing more is asked this pass
         self._sent = 0.0
 
     def close(self) -> None:
         self._http.close()
+
+    def summary(self) -> PassSummary:
+        """The pass's completion summary: what the caller records about the pass as a whole. This is
+        the only way the finder outcome leaves the pass — no caller reads its mutable fields."""
+        return PassSummary(self._finder_error)
 
     # ── the single guarded transport ──────────────────────────────────────────
 
@@ -366,8 +415,8 @@ class Pass:
             if fetched_lines is None:
                 raise NoSource(isin)
             lines = fetched_lines
-            note = "fund_holdings" if by == "Amundi" else (
-                "swap" if by == "iShares" and _is_swap_list(lines) else "")
+            note = ListNote.FUND_HOLDINGS if by == "Amundi" else (
+                ListNote.SWAP if by == "iShares" and _is_swap_list(lines) else ListNote.PLAIN)
         ter, fund_country = self._finder_snapshot(isin)
         return FetchResult(lines, by, note, ter, fund_country)
 
@@ -413,7 +462,7 @@ class Pass:
         rows = data.get("holdings") if isinstance(data, dict) else None
         return self._invesco_rows(rows) if isinstance(rows, list) else None
 
-    def _fetch_invesco(self, isin: str) -> tuple[tuple[Constituent, ...], str] | None:
+    def _fetch_invesco(self, isin: str) -> tuple[tuple[Constituent, ...], ListNote] | None:
         """The index constituents as the exposure (ADR 0001), else the fund's own list, marked
         ``fund_holdings``. A list that does not look complete does not count as the index list -
         the fund list is tried instead. None when neither list answers (a recorded transport
@@ -424,7 +473,7 @@ class Pass:
             if not lines:
                 continue
             try:
-                return _usable(lines, "invesco"), ("fund_holdings" if kind == "fund" else "")
+                return _usable(lines, "invesco"), (ListNote.FUND_HOLDINGS if kind == "fund" else ListNote.PLAIN)
             except SourceError:
                 if kind == "fund":
                     raise
@@ -455,7 +504,7 @@ class Pass:
                 self._known_country.setdefault(code, country)  # a single-country fund's country ("Indien")
             found += 1
         if found:
-            self._finder_ok, self.finder_error = True, ""
+            self._finder_ok, self._finder_error = True, ""
         elif not self._finder_ok:
             if not error:
                 first = next(iter(rows.values()), None) if isinstance(rows, dict) else None
@@ -464,7 +513,7 @@ class Pass:
                             if isinstance(first, dict) else "-")
                 error = ("iShares-Fondsfinder: Antwort ohne Produkte mit ISIN und Produktseite "
                          f"({len(rows) if isinstance(rows, dict | list) else 0} Einträge).")
-            self.finder_error = error
+            self._finder_error = error
 
     def _finder_facts(self, isin: str) -> None:
         """A fund found in the shipped list skipped the fund finder; its TER and country are read there once a

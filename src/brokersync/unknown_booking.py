@@ -13,6 +13,17 @@ Stays outside: storing completions (the route stores ``Completion.data``, byte-c
 stored before) and fetching the old position's cost basis (``swap``'s seam; its facts enter
 ``complete_exchange`` as values). A completion keeps the booking's own id, so a later adapter that learns
 the type books the same transaction id and nothing is booked twice.
+
+Design record (#22 ticket 4, design-it-twice): the chosen interface is the minimised one — ``describe``,
+``complete_form``, ``complete_exchange`` and ``to_transaction`` over the one internal ``_KINDS`` table
+(required/positive/converter per kind, currency rule inside), with the exchange-proposal shape internal
+(``ExchangeProposal``/``ProposalLeg``, serialised only in ``to_payload``) and completions returned as
+``Completion(data, transaction)`` values, both exchange legs validated atomically in one call.
+Rejected: composable per-field validators and a builder (the caller would still implement the kind
+matrix, and the form and exchange paths could drift apart again); a route-shaped facade over one event
+row (it would couple this module to ``unknown_events()``'s row shape and mirror the route, with the
+sync's static stored-completion path bolted on). From the facade design only its caller ergonomics were
+kept: the ``Completion`` value and ``Description.isin_hint`` absorbing the template's ISIN prefill.
 """
 
 from __future__ import annotations
@@ -103,7 +114,12 @@ class Description:
 
 
 def _money_de(number: Decimal) -> str:
-    """German number format: 1.234,56 (the ``describe_unknown`` texts were always German)."""
+    """German number format: 1.234,56 (the ``describe_unknown`` texts were always German).
+
+    The same formatting ``web.views.money`` applies for German, for a finite ``Decimal`` already in
+    hand; the web helper additionally passes non-numbers and non-finite values through untouched and
+    speaks English, so it stays the page's own. Core must not import web — keep the two formats in
+    step (pinned side by side in ``tests/test_unknown_booking.py``)."""
     return f"{number:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
@@ -165,11 +181,6 @@ class ExchangeProposal:
         return (self.outgoing, self.incoming)
 
 
-def make_exchange_proposal(outgoing: ProposalLeg, incoming: ProposalLeg) -> ExchangeProposal:
-    """The proposal an adapter builds when it pairs the two events of an exchange."""
-    return ExchangeProposal(outgoing=outgoing, incoming=incoming)
-
-
 def _proposal_leg(raw) -> ProposalLeg | None:
     if not isinstance(raw, Mapping):
         return None
@@ -199,7 +210,13 @@ def parse_proposal(payload: Mapping | None) -> ExchangeProposal | None:
 # ── numbers ────────────────────────────────────────────────────────────────────
 def _number(field: str, raw, *, form: bool = False) -> Decimal:
     """A numeric field as typed/stored: finite and >= 0. Form values may use a comma and are bounded like
-    the web form's numbers were; stored values are checked the same way minus the bound."""
+    the web form's numbers were; stored values are checked the same way minus the bound.
+
+    Form semantics mirror ``web.inputs.decimal(minimum=0)`` (40 characters, comma or point, finite,
+    at most 1e12) but report ``Rejected`` codes instead of the web layer's labelled German texts, and
+    a control character fails the number parse here rather than the text check there — the route maps
+    both to the same "als Zahl angeben" text, so nothing user-visible differs. Core must not import
+    web; keep the bounds in step (pinned side by side in ``tests/test_unknown_booking.py``)."""
     text = str(raw).strip()
     if form and len(text) > 40:
         raise Rejected(field, "too_long", max_len=40)
@@ -285,6 +302,11 @@ def _completion(tx_id: str, data: dict) -> Completion:
 
 
 # ── the form path ──────────────────────────────────────────────────────────────
+# _clean_isin/_clean_name mirror web.inputs.isin/text (strip; 500/200 characters; no control
+# characters; ISIN shape + check digit) with Rejected codes in place of the web forms' labelled
+# German texts. Core must not import web, and the web helpers' error type carries field labels and
+# translations this module does not own - so the semantics are stated twice and pinned side by side
+# in tests/test_unknown_booking.py; change a bound here only together with web.inputs.
 def _clean_isin(raw) -> str:
     text = str(raw or "").strip()
     if len(text) > 500:

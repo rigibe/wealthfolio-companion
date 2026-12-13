@@ -299,7 +299,7 @@ def _propose_exchanges(transactions: list[Transaction]) -> None:
                                                shares=format(n.normalize(), "f"))
 
         # The proposal's shape is the unknown-booking module's; the payload only carries its blob.
-        proposal = unknown_booking.make_exchange_proposal(leg(old[0], removed), leg(new, added))
+        proposal = unknown_booking.ExchangeProposal(outgoing=leg(old[0], removed), incoming=leg(new, added))
         for t in legs:
             t.raw["proposal"] = proposal.to_payload()
 

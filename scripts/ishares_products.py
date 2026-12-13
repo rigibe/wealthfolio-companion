@@ -16,20 +16,20 @@ from pathlib import Path
 from brokersync import acquisition
 
 
-def answers(paths: list[str], passed: acquisition.Pass):
+def answers(paths: list[str], fetch_pass: acquisition.Pass):
     if paths:
         for path in paths:
             yield path, Path(path).read_bytes()
         return
-    for url, data in passed.ishares_answers():
+    for url, data in fetch_pass.ishares_answers():
         print(f"{url[:60]}…: {len(data)} bytes", file=sys.stderr)
         yield url, data
 
 
-passed = acquisition.Pass(timeout=300)
+fetch_pass = acquisition.Pass(timeout=300)
 products = dict(acquisition.KNOWN)
 named = 0
-for source, data in answers(sys.argv[1:], passed):
+for source, data in answers(sys.argv[1:], fetch_pass):
     try:
         rows = json.loads(data)
     except ValueError:
@@ -39,7 +39,7 @@ for source, data in answers(sys.argv[1:], passed):
         products.setdefault(isin, number)
         named += 1
 if not named:
-    passed.close()
+    fetch_pass.close()
     sys.exit("No fund finder answer named a product - nothing written.")
 acquisition.PRODUCTS_FILE.write_text(json.dumps(dict(sorted(products.items())), indent=0) + "\n")
 print(f"{len(products)} products ({len(products) - len(acquisition.KNOWN)} new) in {acquisition.PRODUCTS_FILE}")
@@ -47,10 +47,10 @@ if not sys.argv[1:]:  # the other issuers whose source needs an id of its own
     funds = {k: dict(v) for k, v in acquisition.PRODUCTS.items()}
     for issuer in ("Vanguard", "VanEck", "ARK"):
         try:
-            for isin, fund in passed.finder_ids(issuer).items():
+            for isin, fund in fetch_pass.finder_ids(issuer).items():
                 funds.setdefault(issuer, {}).setdefault(isin, fund)
         except acquisition.SourceError as e:
             print(f"{issuer}: {e}", file=sys.stderr)
     acquisition.FUNDS_FILE.write_text(json.dumps(funds, indent=0, sort_keys=True) + "\n")
     print(f"{sum(map(len, funds.values()))} ids of other issuers in {acquisition.FUNDS_FILE}")
-passed.close()
+fetch_pass.close()

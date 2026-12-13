@@ -77,6 +77,19 @@ def test_the_index_names_isins_and_why_a_fund_has_no_list_never_values(tmp_path,
     assert "1000" not in raw and "value" not in json.dumps(index)
 
 
+def test_the_index_note_is_the_stored_spelling_never_recorded_is_null(tmp_path, seed_fund):
+    # The frozen contract mapping: a recorded note emits its plain string, a fund whose note was never
+    # recorded emits null - ListNote inside must not change either byte.
+    fake = FakeWealthfolio()
+    state = _state(tmp_path, seed_fund)  # a-world seeded without a note
+    xray_addon.write(state, _wf(fake), _depot(), {}, "2026-10-29T08:00:00+00:00")
+    assert _read(fake)[0]["funds"]["a-world"]["note"] is None
+    seed_fund(state, "a-world", "World", [["US0378331005", "APPLE INC", "0.05", "US", "IT", "USD"]],
+              status="ok", issuer="iShares", note="swap")
+    xray_addon.write(state, _wf(fake), _depot(), {}, "t2")
+    assert _read(fake)[0]["funds"]["a-world"]["note"] == "swap"
+
+
 def test_unchanged_writes_nothing_a_change_switches_generation_parts_first(tmp_path, seed_fund):
     fake = FakeWealthfolio()
     state = _state(tmp_path, seed_fund)

@@ -303,7 +303,7 @@ async def unknown_swap(request: Request, ctx: Ctx):
     broker, tx_id = str(form.get("broker", "")), str(form.get("tx_id", ""))
     events = {e["tx_id"]: e for e in ctx.state.unknown_events(broker)} if broker else {}
     proposal = unknown_booking.parse_proposal((events.get(tx_id) or {}).get("payload"))
-    legs = [events.get(done.tx_id) for done in proposal.legs()] if proposal else [None]
+    legs = [events.get(leg.tx_id) for leg in proposal.legs()] if proposal else [None]
     if not proposal or None in legs:
         return redirect(request, "/unknown", tr(request, "Diese Buchung ist nicht mehr offen."), "error")
     c = ctx.cfg()
@@ -320,8 +320,8 @@ async def unknown_swap(request: Request, ctx: Ctx):
             amount, currency = swap.cost_basis(wf, b.portfolio_account_id, ids, out.isin, out.name, shares,
                                                typed)
         # The cost-basis facts enter the completion as values; storage stays the route's.
-        done = unknown_booking.complete_exchange(
-            proposal, {done.tx_id: events[done.tx_id]["occurred_at"] for done in proposal.legs()},
+        completions = unknown_booking.complete_exchange(
+            proposal, {leg.tx_id: events[leg.tx_id]["occurred_at"] for leg in proposal.legs()},
             amount=amount, currency=currency)
     except unknown_booking.Rejected as e:
         return redirect(request, "/unknown", _completion_error(request, e), "error")
@@ -334,7 +334,7 @@ async def unknown_swap(request: Request, ctx: Ctx):
                "account": N_("Das Depotkonto des Brokers ist nicht eingestellt.")}.get(str(e))
         shown = tr(request, why) if why else str(e)
         return redirect(request, "/unknown", f"{shown} {getattr(e, 'detail', '')}".strip(), "error")
-    for completion in done:
+    for completion in completions:
         ctx.state.add_completion(broker, completion.transaction.id, completion.data)
     return redirect(request, "/unknown", tr(request, "Gespeichert - der nächste Abruf bucht den Tausch."))
 

@@ -78,7 +78,9 @@ def utc_iso(value) -> str:
 
 def money(value, lang: str = "de") -> str:
     """German number format: 1.234,56 (English: 1,234.56) - anything that isn't a finite number is shown as
-    it is (#106)."""
+    it is (#106). For a finite number the German branch is the formatting the core unknown-booking
+    module's ``_money_de`` also applies (always German there); core must not import this web layer, so
+    both are stated and pinned side by side in tests."""
     try:
         number = Decimal(str(value))
     except InvalidOperation:

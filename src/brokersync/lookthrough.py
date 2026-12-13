@@ -26,7 +26,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree
 
-from . import acquisition, costs, exposure, firds, fund_snapshot, meta_keys, xray
+from . import acquisition, costs, exposure, firds, meta_keys, xray
 from .acquisition import NoSource, SourceError, constituent_key
 from .fund_snapshot import FundSnapshot
 from .logos import isin_of
@@ -37,9 +37,6 @@ from .web.i18n import N_
 from .xray import Constituent
 
 log = logging.getLogger(__name__)
-
-# The Finanzfluss page is parsed in acquisition (it is read there); the name stays here for its readers.
-finanzfluss_page = acquisition.finanzfluss_page
 
 WEIGHT = ("weight (%)", "gewichtung (%)", "weighting", "gewichtung", "weight", "anteil (%)", "% of net assets",
           "percent of fund", "constituent weight (base)")
@@ -309,7 +306,7 @@ def _update(state: State, depot: Depot, sources: acquisition.Pass, force: bool, 
             result.fetched += 1
     _fill_ters(snapshot, sources, deadline, only, force)
     record(state, fetched=result.fetched, none=result.none, failed=len(result.errors),
-           finder=sources.finder_error)
+           finder=sources.summary().finder_error)
     return result
 
 
@@ -358,10 +355,6 @@ def cost(state: State, depot: Depot, cfg) -> costs.DepotCost:
                                 tuple(p.get("trades", ())), snapshot.facts(p["id"]).ter) for p in depot.positions]
     return costs.depot(positions, datetime.now(UTC).date(), broker,
                        {k: model(v) for k, v in cfg.cost_models.items()})
-
-
-# Constituents as stored rows - the converter lives with the snapshot that records them.
-rows = fund_snapshot.rows
 
 
 def holdings(state: State, depot: Depot) -> list[xray.Holding]:

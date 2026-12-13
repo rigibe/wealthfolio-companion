@@ -36,6 +36,29 @@ def test_a_completed_unknown_booking_is_booked_once_and_leaves_the_list(tmp_path
     assert len([a for a in wf.activities if f"[SYNC fake:{UNKNOWN_ID}]" in a["comment"]]) == 3
 
 
+def test_a_garbage_stored_completion_is_reported_per_transaction_and_never_stops_the_run(tmp_path):
+    # A half-valid stored completion (written before the kind matrix existed, or hand-edited) must not
+    # abort the broker's run: the good completion books, the bad one is reported as failed and skipped -
+    # never booked with defaulted numbers, never silently discarded (it stays stored for the user to fix
+    # or withdraw on *Unbekannt*).
+    wf = FakeWealthfolio()
+    syncer, notifier = setup(tmp_path, wf)
+    syncer.run()
+    state = State(tmp_path)
+    state.add_completion("fake", UNKNOWN_ID, {"kind": "buy", "isin": ISIN, "day": "2026-01-05", "shares": "0.2",
+                                              "amount": "23.20"})
+    state.add_completion("fake", "ev-bad", {"kind": "buy", "isin": ISIN, "day": "2026-01-05"})  # no shares/amount
+    [r] = syncer.run()
+    assert r.created == 1 and r.failed == 1 and r.status == "error"
+    assert any("ev-bad" in m and "shares" in m for m in r.messages)
+    mine = [a for a in wf.activities if f"[SYNC fake:{UNKNOWN_ID}]" in a["comment"]]
+    assert [a["activityType"] for a in mine] == ["TRANSFER_OUT", "TRANSFER_IN", "BUY"]
+    assert not [a for a in wf.activities if "[SYNC fake:ev-bad]" in a["comment"]]
+    assert state.unknown_events("fake") == []  # the good completion booked and left the list
+    assert ("fake", "ev-bad") in state.completions()  # kept, not silently dropped: the user resolves it
+    assert any("nicht übernommen" in title for title, _, _ in notifier.sent)
+
+
 def test_the_form_checks_and_saves_and_withdraws(tmp_path):
     client, wf, _ = make(tmp_path)
     first_password(client)
@@ -79,7 +102,7 @@ def test_an_amount_of_zero_is_allowed_and_an_unknown_booking_can_be_ignored(tmp_
 
 
 # ── the proposed exchange of two ISINs (Trade Republic's reverse split into a new instrument) ──────────────────
-PROPOSAL = unknown_booking.make_exchange_proposal(
+PROPOSAL = unknown_booking.ExchangeProposal(
     unknown_booking.ProposalLeg(tx_id="o1", isin=ISIN, name="Brent Alt", shares="25000"),
     unknown_booking.ProposalLeg(tx_id="n1", isin="IE00B4L5Y984", name="Brent Neu", shares="25")).to_payload()
 
