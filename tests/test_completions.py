@@ -102,7 +102,7 @@ def test_an_amount_of_zero_is_allowed_and_an_unknown_booking_can_be_ignored(tmp_
 
 
 # ── the proposed exchange of two ISINs (Trade Republic's reverse split into a new instrument) ──────────────────
-PROPOSAL = unknown_booking.make_exchange_proposal(
+PROPOSAL = unknown_booking.ExchangeProposal(
     unknown_booking.ProposalLeg(tx_id="o1", isin=ISIN, name="Brent Alt", shares="25000"),
     unknown_booking.ProposalLeg(tx_id="n1", isin="IE00B4L5Y984", name="Brent Neu", shares="25")).to_payload()
 

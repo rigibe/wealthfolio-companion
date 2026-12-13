@@ -171,10 +171,41 @@ def test_to_transaction_amount_zero_and_swap_legs():
     assert new.kind == Kind.SECURITY_IN
 
 
+# ── the web form helpers state the same bounds (core must not import web) ─────
+# unknown_booking mirrors web.inputs/views semantics with Rejected codes instead of labelled German
+# texts (see the cross-referencing comments there and in web/inputs.py); these cases pin both sides
+# to the same cleaned values and rejections so the two statements cannot drift apart.
+def test_the_form_bounds_agree_with_the_web_inputs():
+    from brokersync.web import inputs, views
+
+    assert inputs.isin(" ie00b4l5y983 ") == ub.complete_form("ev-1", DAY, _form(isin=" ie00b4l5y983 ")).data["isin"]
+    with pytest.raises(inputs.Invalid):
+        inputs.isin("IE00B4L5Y984")
+    with pytest.raises(ub.Rejected):
+        ub.complete_form("ev-1", DAY, _form(isin="IE00B4L5Y984"))
+    assert inputs.decimal("2,5", "x", minimum=D(0)) == D("2.5")
+    assert ub.complete_form("ev-1", DAY, _form(shares="2,5")).transaction.shares == D("2.5")
+    for bad in ("-1", "abc", "99999999999999", "1" * 41):
+        with pytest.raises(inputs.Invalid):
+            inputs.decimal(bad, "x", minimum=D(0))
+        with pytest.raises(ub.Rejected):
+            ub.complete_form("ev-1", DAY, _form(shares=bad))
+    assert inputs.text(" Test Fonds ", "x", max_len=200) == "Test Fonds"
+    assert ub.complete_form("ev-1", DAY, _form(name=" Test Fonds ")).data["name"] == "Test Fonds"
+    for bad in ("x" * 201, "a\x01b"):
+        with pytest.raises(inputs.Invalid):
+            inputs.text(bad, "x", max_len=200)
+        with pytest.raises(ub.Rejected):
+            ub.complete_form("ev-1", DAY, _form(name=bad))
+    # German money formatting: both sides render a finite number alike, and pass a non-number through.
+    assert views.money("1234.5") == "1.234,50" == ub.describe({"betrag": "1234.5 EUR"}).amount[:-4]
+    assert views.money("n/a") == ub.describe({"betrag": "n/a EUR"}).amount[:-4] == "n/a"
+
+
 # ── exchange proposals: internal shape, validated with cost-basis facts ───────
 def _proposal(out_shares="25000", in_shares="25", out_isin=ISIN, in_isin="GB00BBBBBBB1", out_name="Brent Alt",
               in_name="Brent Neu"):
-    return ub.make_exchange_proposal(
+    return ub.ExchangeProposal(
         ub.ProposalLeg(tx_id="o1", isin=out_isin, name=out_name, shares=out_shares),
         ub.ProposalLeg(tx_id="n1", isin=in_isin, name=in_name, shares=in_shares))
 

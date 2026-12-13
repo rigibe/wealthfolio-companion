@@ -789,9 +789,9 @@ def test_the_two_events_of_an_exchange_carry_the_same_proposal():
 
     out = to_transactions(_swap_events())
     assert [t.kind for t in out] == [Kind.UNKNOWN, Kind.UNKNOWN]
-    expected = unknown_booking.make_exchange_proposal(
-        unknown_booking.ProposalLeg(tx_id="o1", isin="GB00AAAAAAA3", name="Brent Alt", shares="25000"),
-        unknown_booking.ProposalLeg(tx_id="n1", isin="GB00BBBBBBB1", name="Brent Neu", shares="25"))
+    expected = unknown_booking.ExchangeProposal(
+        outgoing=unknown_booking.ProposalLeg(tx_id="o1", isin="GB00AAAAAAA3", name="Brent Alt", shares="25000"),
+        incoming=unknown_booking.ProposalLeg(tx_id="n1", isin="GB00BBBBBBB1", name="Brent Neu", shares="25"))
     assert unknown_booking.parse_proposal(out[0].raw) == expected
     assert unknown_booking.parse_proposal(out[1].raw) == expected
 
