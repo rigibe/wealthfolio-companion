@@ -2,7 +2,8 @@
 no script error, and nothing wider than a phone (#72, #83).
 
 Chromium comes from `python -m playwright install chromium` (CI); `CHROMIUM_PATH` points to another build.
-Without one the test is skipped locally and fails in CI.
+Without one the test is skipped locally and fails in CI. `UI_SCREENSHOTS=<dir>` also saves one full-page
+PNG per page/scheme/viewport into that directory (visual evidence for a UI PR; off by default).
 """
 
 import os
@@ -114,11 +115,23 @@ def _problems(page, url, phone):
 def test_every_page_passes_axe_csp_and_fits(site, browser, scheme, viewport):
     context = browser.new_context(color_scheme=scheme, viewport=viewport)
     page = context.new_page()
+    shots = os.environ.get("UI_SCREENSHOTS")
+    if shots:
+        os.makedirs(shots, exist_ok=True)
+    shape = "phone" if viewport is PHONE else "desktop"
+
+    def shot(path):
+        if shots:
+            slug = path.strip("/").replace("/", "-") or "root"
+            page.screenshot(path=os.path.join(shots, f"{scheme}-{shape}-{slug}.png"), full_page=True)
+
     report = {"/login": _problems(page, site + "/login", viewport is PHONE)}
+    shot("/login")
     page.fill("#pw", UI_PASSWORD)
     page.click("main form button")
     page.wait_for_url(site + "/")
     for path in PAGES:
         report[path] = _problems(page, site + path, viewport is PHONE)
+        shot(path)
     context.close()
     assert not {p: f for p, f in report.items() if f}

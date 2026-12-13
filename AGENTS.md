@@ -48,11 +48,11 @@ ruff check src tests
 mypy src
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same gates plus coverage (`pytest --cov-fail-under=90`) and the perf test, so a coverage drop passes locally and fails only there.
+CI (`.github/workflows/ci.yml`) runs the same gates plus coverage (`pytest --cov-fail-under=90`) and the perf test, so a coverage drop passes locally and fails only there. Before opening a PR, run the coverage form once — `pytest -q --cov=brokersync --cov-report=term:skip-covered --cov-fail-under=90` — as the PR-bound gate, not on every iteration.
 
 For shell changes run `shellcheck` on the affected scripts; for container changes run `scripts/docker_smoke.sh`. See [deployment](docs/agent-reference/deployment.md) for CI, release and versioning requirements.
 
 - **Base check before pushing or opening a PR:** `git fetch`, then `git diff --stat origin/main...HEAD` must list only the files this change intends. Done when the diff is exactly that. If `main` has moved since branching, rebase (or cherry-pick) only this change's commits onto `origin/main` first — a branch started from another feature branch or a stale `main` otherwise carries unrelated commits into the PR. Resolve changelog conflicts by keeping released sections released and putting the new entry under a fresh `## Unreleased`.
-- **Stale editable metadata after a base switch:** if `test_version_is_the_same_everywhere` fails locally after switching to a base with a different version, an untracked `src/*.egg-info` from the old version is shadowing the installed metadata under pytest. Remove it and reinstall (`pip install --no-deps --no-build-isolation -e .`) before trusting that failure; CI installs fresh and is unaffected.
+- **Stale editable metadata:** `scripts/check_env.sh` checks the installed distribution against `pyproject.toml` (`--fix` reinstalls this worktree's metadata and clears a shadowing `src/*.egg-info`); run it before trusting a `test_version_is_the_same_everywhere` failure after a base switch. CI installs fresh and is unaffected.
 
 Documentation and code are in English; UI text supports German and English. End-user documentation describes the current standalone product, not migration history.

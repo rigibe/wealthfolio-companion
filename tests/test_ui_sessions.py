@@ -208,6 +208,16 @@ def test_tables_are_semantic():
     assert "_('auswählen')" not in (templates / "check.html").read_text()
 
 
+def test_templates_do_not_claim_publication_freshness():
+    """The addon's status is Companion's last write attempt, never a freshness claim (#28 review):
+    no template may say the data was stored ("Zuletzt abgelegt"), skipped checks wrote nothing."""
+    from pathlib import Path
+
+    templates = Path(__file__).parents[1] / "src/brokersync/web/templates"
+    for f in templates.glob("*.html"):
+        assert "Zuletzt abgelegt" not in f.read_text(), f.name
+
+
 def test_transfer_patterns_are_listed_while_saved(tmp_path):
     client, _, _ = make(tmp_path)
     first_password(client)
