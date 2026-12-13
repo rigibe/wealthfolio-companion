@@ -622,7 +622,22 @@ class Syncer:
             stored = self.state.meta(meta_keys.HISTORY_START(key))
             adapter.history_read = date.fromisoformat(stored) if stored else None
             adapter.full_giro = bool(adapter.giro_with_spending and run.bcfg.spending)
-            done = {t: unknown_booking.to_transaction(t, c) for (_, t), c in self.state.completions(key).items()}
+            # A stored completion that no longer passes the kind rules (half-valid, hand-edited) is
+            # contained per transaction - reported as failed like a mapping refusal in _sync_tx, never
+            # booked with defaulted numbers and never silently dropped (it stays stored until the user
+            # fixes or withdraws it on *Unbekannt*) - so one bad completion cannot abort this broker's
+            # whole run, let alone the others. Its adapter transaction, if the broker still lists it,
+            # stays an unknown event for _prepare to report.
+            done = {}
+            for (_, tx_id), stored_completion in self.state.completions(key).items():
+                try:
+                    done[tx_id] = unknown_booking.to_transaction(tx_id, stored_completion)
+                except unknown_booking.Rejected as e:
+                    run.result.failed += 1
+                    run.result.messages.append(
+                        f"{tx_id}: gespeicherte Vervollständigung ungültig ({e.field}: {e.code})")
+                    log.warning("%s: stored completion %s rejected (%s: %s) - not booked, kept for *Unbekannt*",
+                                key, tx_id, e.field, e.code)
             # A completed unknown booking replaces the adapter's own (same id).
             run.transactions = ([t for t in adapter.get_transactions(run.since) if t.id not in done]
                                 + list(done.values()) + self._openings(key))
