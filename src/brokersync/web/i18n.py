@@ -1354,6 +1354,14 @@ EN: dict[str, str] = {
         "{funds} ETFs looked through · {open} without a holdings list · {singles} single holdings"),
     "Nicht in der Tabelle, weil ihre Positionsliste noch fehlt: {names}.": (
         "Not in the table because their holdings list is still missing: {names}."),
+    "ETF-Wertabdeckung: {share} des ETF-Werts ist durch Positionslisten vertreten.": (
+        "ETF value coverage: {share} of the ETF value is represented by holdings lists."),
+    "ETF-Wertabdeckung: nicht anwendbar (keine ETFs).": "ETF value coverage: not applicable (no ETFs).",
+    "ETF-Wertabdeckung: nicht verfügbar.": "ETF value coverage: not available.",
+    "Eine synthetische Liste ({value} EUR) ist nicht gezählt.":
+        "One synthetic list ({value} EUR) is not counted.",
+    "{n} synthetische Listen ({value} EUR) sind nicht gezählt.":
+        "{n} synthetic lists ({value} EUR) are not counted.",
     ("Synthetischer ETF (Swap): die Liste ist der Wertpapierkorb des Fonds, nicht der Index, dessen Wertentwicklung "
      "er liefert."): ("Synthetic ETF (swap): the list is the fund's basket of securities, not the index whose "
                       "performance it delivers."),
