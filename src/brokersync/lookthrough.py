@@ -26,7 +26,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree
 
-from . import acquisition, costs, exposure, firds, fund_snapshot, meta_keys, xray
+from . import acquisition, costs, exposure, firds, meta_keys, xray
 from .acquisition import NoSource, SourceError, constituent_key
 from .fund_snapshot import FundSnapshot
 from .logos import isin_of

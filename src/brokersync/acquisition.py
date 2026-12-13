@@ -29,7 +29,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -258,7 +258,7 @@ def _only_sources(request: httpx.Request) -> None:
         raise httpx.UnsupportedProtocol(f"Anfrage an {request.url.host} abgelehnt")
 
 
-class ListNote(str, Enum):
+class ListNote(StrEnum):
     """What kind of list a fetch returned, as the stored ``note`` names it: ``PLAIN`` for a plain
     holdings list, ``FUND_HOLDINGS`` for a fund's own (basket) list and ``SWAP`` for an iShares list
     recognised as a swap basket. String-valued so it compares equal to the stored spellings, but the
