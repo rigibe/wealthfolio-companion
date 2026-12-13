@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ _("Duplikate") }}{% endblock %}
 {% block content %}
+<div class="page-head"><h1>{{ _("Doppelte Buchungen") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Doppelte Buchungen") }}</h1>
   <p>{{ _("Hier stehen Buchungen, die der Dienst angelegt hat, obwohl es sie schon aus einem CSV- oder PDF-Import gab. Bis Version 0.3.1 erkannte der Dienst Wertpapiere nur am Symbol; ein Import führt sie aber oft unter einem zugeordneten Ticker, der Dienst unter der ISIN.") }}</p>
   <p class="muted">{{ _("Gelöscht wird nur die Kopie des Dienstes (Kommentar „[SYNC …]“) samt ihrer Übertragsbuchungen. Deine CSV-/PDF-Buchung bleibt, und der Dienst legt den Vorgang nicht noch einmal an.") }}</p>
   {% if wf_error %}<div class="flash error">{{ _("Wealthfolio nicht erreichbar: {error}", error=wf_error | redact) }}</div>{% endif %}

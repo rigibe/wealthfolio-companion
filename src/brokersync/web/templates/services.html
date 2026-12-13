@@ -1,7 +1,9 @@
 {% extends "base.html" %}{% from "_icons.html" import icon %}{% block title %}{{ _("Dienste") }}{% endblock %}
 {% block content %}
+<div class="page-head">
 <h1>{{ _("Dienste") }}</h1>
 <p class="muted">{{ _("Was der Service in dein Wealthfolio schreibt. Jeder Dienst lässt sich einzeln ein- und ausschalten.") }}</p>
+</div>
 {% for s in services %}
 <div class="card service">
   <div class="grow">

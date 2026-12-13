@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ adapter.label }}{% endblock %}
 {% block content %}
 {% from "_forms.html" import invalid, error, reauth_field with context %}
+<div class="page-head"><h1>{{ adapter.label }}</h1></div>
 <div class="card">
-  <h1>{{ adapter.label }}</h1>
   <form method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <h2 class="mt-m">{{ _("Zugang") }}</h2>

@@ -1,9 +1,11 @@
 {% extends "base.html" %}{% block title %}{{ _("Bank hinzufügen") }}{% endblock %}
 {% block content %}
 <p class="actions"><a class="button secondary" href="/brokers">{{ _("← Broker") }}</a></p>
-<div class="card">
+<div class="page-head">
   <h1>{{ _("Bank hinzufügen") }}</h1>
   <p class="muted">{{ _("Bank mit FinTS: such deine Bank in der Liste der Deutschen Kreditwirtschaft (Name oder Bankleitzahl).") }}</p>
+</div>
+<div class="card">
   <form method="get" action="/brokers/add" class="actions">
     <input type="hidden" name="kind" value="fints">
     <label for="q">{{ _("Bank suchen") }}</label>

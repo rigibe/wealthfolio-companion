@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ _("Broker") }}{% endblock %}
 {% block content %}
+<div class="page-head"><h1>{{ _("Broker") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Broker") }}</h1>
   {% for key, adapter in shown.items() %}
   <div class="broker">
     <div><strong>{{ adapter.label }}</strong>

@@ -131,8 +131,10 @@ class AppContext:
         pages = [p for p in SETTINGS_PAGES if p[0] != "/transfers" or (c and c.transfer_patterns)]
         try:
             wf_font = appearance.font(self.state)  # the font chosen in Wealthfolio
+            wf_palette = appearance.palette(self.state)  # its theme (#25)
         except Exception:  # locked: Wealthfolio's default
             wf_font = appearance.DEFAULT
+            wf_palette = appearance.PALETTE_DEFAULT
         # The scheme chosen on *Darstellung*; the header's symbol turns a fixed one round here, a "system" one in
         # the CSS (data-flip, #123).
         scheme = c.ui_scheme if c else "system"
@@ -142,7 +144,7 @@ class AppContext:
             "csrf": request.session["csrf"], "flash": flash, "version": __version__, "adapters": self.adapters,
             "nav_unknown": nav_unknown, "settings_pages": pages, "settings_groups": settings_groups(pages),
             "lang": language, "reauth": not recent(request), "font": (c and c.ui_font) or wf_font,
-            "wf_font": wf_font, "scheme": scheme, **ctx,
+            "wf_font": wf_font, "palette": wf_palette, "scheme": scheme, **ctx,
         })
 
     @contextmanager

@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ _("Überträge") }}{% endblock %}
 {% block content %}
+<div class="page-head"><h1>{{ _("Überträge auf eigene Konten") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Überträge auf eigene Konten") }}</h1>
   <p>{{ _("Eine ausgehende Überweisung zählt in Wealthfolio sonst als Ausgabe. Geht sie auf ein eigenes Konto (z.&nbsp;B. dein Trade-Republic-Verrechnungskonto), trag es hier ein. Dann wird sie als Übertrag gebucht, mit dem Gegenstück auf dem gewählten Wealthfolio-Konto.") }}</p>
   <p class="muted">{{ _("Eingehende Überweisungen bleiben immer Einzahlungen.") }}</p>
   {% if patterns %}
