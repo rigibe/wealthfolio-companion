@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{ lang | default('de') }}" data-font="{{ font | default('mono') }}" data-theme="{{ scheme | default('system') }}"{% if request.session.get("flip") %} data-flip{% endif %}>
+<html lang="{{ lang | default('de') }}" data-font="{{ font | default('mono') }}" data-palette="{{ palette | default('classic') }}" data-theme="{{ scheme | default('system') }}"{% if request.session.get("flip") %} data-flip{% endif %}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -18,15 +18,15 @@
 {% set settings_layout = in_settings and path != "/settings" %}
 <body class="{% if user %}has-tabs{% endif %}{% if settings_layout %} settings-wide{% endif %}">
 <header><div class="wrap">
-  <a class="brand" href="/">Companion <span class="version">v{{ version }}</span>{% if stage(version) %} <span class="stage">{{ _(stage(version)) }}</span>{% endif %}</a>
+  <a class="brand" href="/"><img class="brand-icon" src="/static/icon.svg" alt="" width="28" height="28"><span class="brand-name">Companion</span> <span class="version">v{{ version }}</span>{% if stage(version) %} <span class="stage">{{ _(stage(version)) }}</span>{% endif %}</a>
   {% if user %}
   <nav class="main" aria-label="{{ _('Hauptmenü') }}">
-    <a href="/"{% if path == "/" or path.startswith("/services/") %} aria-current="page"{% endif %}>{{ icon("toggle") }}<span>{{ _("Dienste") }}</span></a>
-    <a href="/broker"{% if in_broker %} aria-current="page"{% endif %}>{{ icon("bank") }}<span>{{ _("Broker") }}</span>{% if nav_unknown %} <span class="count" aria-label="{{ _('{n} offen', n=nav_unknown) }}">{{ nav_unknown }}</span>{% endif %}</a>
-    <a href="/lookthrough"{% if path.startswith("/lookthrough") %} aria-current="page"{% endif %}>{{ icon("layers") }}<span>{{ _("X-Ray") }}</span></a>
-    <a href="/settings"{% if in_settings %} aria-current="page"{% endif %}>{{ icon("settings") }}<span>{{ _("Einstellungen") }}</span></a>
+    <a href="/"{% if path == "/" or path.startswith("/services/") %} aria-current="page"{% endif %}>{{ icon("toggle") }}<span class="nav-label">{{ _("Dienste") }}</span></a>
+    <a href="/broker"{% if in_broker %} aria-current="page"{% endif %}>{{ icon("bank") }}<span class="nav-label">{{ _("Broker") }}</span>{% if nav_unknown %} <span class="count" aria-label="{{ _('{n} offen', n=nav_unknown) }}">{{ nav_unknown }}</span>{% endif %}</a>
+    <a href="/lookthrough"{% if path.startswith("/lookthrough") %} aria-current="page"{% endif %}>{{ icon("layers") }}<span class="nav-label">{{ _("X-Ray") }}</span></a>
+    <a href="/settings"{% if in_settings %} aria-current="page"{% endif %}>{{ icon("settings") }}<span class="nav-label">{{ _("Einstellungen") }}</span></a>
   </nav>
-  <form method="post" action="/theme" class="logout"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.url.path }}"><button class="link" title="{{ _('Hell/Dunkel umschalten') }}" aria-label="{{ _('Hell/Dunkel umschalten') }}" aria-pressed="{{ 'true' if request.session.get('flip') else 'false' }}">{{ icon("theme") }}</button></form>
+  <form method="post" action="/theme" class="logout push-down"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ request.url.path }}"><button class="link" title="{{ _('Hell/Dunkel umschalten') }}" aria-label="{{ _('Hell/Dunkel umschalten') }}" aria-pressed="{{ 'true' if request.session.get('flip') else 'false' }}">{{ icon("theme") }}</button></form>
   <form method="post" action="/logout" class="logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link" title="{{ _('Abmelden') }}" aria-label="{{ _('Abmelden') }}">{{ icon("logout") }}</button></form>
   {% endif %}
 </div></header>

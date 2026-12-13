@@ -47,6 +47,168 @@
   }
 }
 
+/* Palettes (#25): Wealthfolio 3.13.1 themes (definitions/<id>.css), mapped --bg=background,
+   --card=card, --line=border, --line-2=input, --text=foreground, --muted=muted-foreground,
+   --primary/-foreground, --accent=info (its link colour; Classic uses the same), --ok=success,
+   --warn=warning, --error=destructive, --grey=muted-foreground (upstream has no grey token),
+   --heat=heatmap-positive-high, --radius=card-radius. Tokens a theme omits keep Classic's,
+   as upstream's cascade does. The dark blocks repeat in both colour-scheme media queries,
+   with the same selectors as Classic's above, so the session turn (#123) works per palette. */
+:root[data-palette="signature"] {
+  --bg: #f8f8f8; --card: #fdfdfd; --line: #ececec; --line-2: #e0e0e0; --text: #121212; --muted: #5c5c5c;
+  --primary: #2a2a2a; --on-primary: #ffffff; --accent: #5b3fc4;
+  --ok: #357941; --warn: #8a5a12; --error: #b3261e; --grey: #5c5c5c; --heat: #98b3a2;
+  --radius: 1rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="signature"], :root[data-theme=dark][data-palette="signature"] {
+    --bg: #0f0f10; --card: #1a1a1c; --line: #262629; --line-2: #3a3a3e; --text: #f4f4f5; --muted: #a3a3a8;
+    --primary: #f5f5f5; --on-primary: #0b0b0b; --accent: #b3a3f7;
+    --ok: #86c09c; --warn: #e8b262; --error: #f08a7e; --grey: #a3a3a8; --heat: #86bf9c;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="signature"], :root[data-theme=dark][data-palette="signature"] {
+    --bg: #0f0f10; --card: #1a1a1c; --line: #262629; --line-2: #3a3a3e; --text: #f4f4f5; --muted: #a3a3a8;
+    --primary: #f5f5f5; --on-primary: #0b0b0b; --accent: #b3a3f7;
+    --ok: #86c09c; --warn: #e8b262; --error: #f08a7e; --grey: #a3a3a8; --heat: #86bf9c;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="ember"] {
+  --bg: oklch(0.993 0 0); --card: oklch(0.9665 0.0067 97.3521); --line: oklch(0.8847 0.0069 97.3627); --line-2: oklch(0.7621 0.0156 98.3528); --text: oklch(0.3438 0.0269 95.7226); --muted: oklch(0.51 0.0078 97.4503);
+  --primary: hsl(40 3% 20%); --on-primary: #ffffff; --accent: #205ea6;
+  --ok: #536907; --warn: #74510a; --error: #942822; --grey: oklch(0.51 0.0078 97.4503); --heat: #8a9c57;
+  --radius: 1rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="ember"], :root[data-theme=dark][data-palette="ember"] {
+    --bg: #262624; --card: #2e2d2a; --line: #3a352d; --line-2: #4a4136; --text: #f1efe9; --muted: #b5aa96;
+    --primary: oklch(0.9 0.008 95); --on-primary: #1c1b19; --accent: #66a0c8;
+    --ok: #a0af54; --warn: #e5c478; --error: hsl(12 80% 66%); --grey: #b5aa96; --heat: #536907;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="ember"], :root[data-theme=dark][data-palette="ember"] {
+    --bg: #262624; --card: #2e2d2a; --line: #3a352d; --line-2: #4a4136; --text: #f1efe9; --muted: #b5aa96;
+    --primary: oklch(0.9 0.008 95); --on-primary: #1c1b19; --accent: #66a0c8;
+    --ok: #a0af54; --warn: #e5c478; --error: hsl(12 80% 66%); --grey: #b5aa96; --heat: #536907;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="cupertino"] {
+  --bg: #f2f2f7; --card: #ffffff; --line: #dcdce1; --line-2: #e3e3e8; --text: #000000; --muted: #636366;
+  --primary: #0066cc; --on-primary: #ffffff; --accent: #0066cc;
+  --ok: #1b7a33; --warn: #c93400; --error: #d70015; --grey: #636366; --heat: #6cbf83;
+  --radius: 1.625rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="cupertino"], :root[data-theme=dark][data-palette="cupertino"] {
+    --bg: #000000; --card: #1c1c1e; --line: #38383a; --line-2: #39393d; --text: #ffffff; --muted: #98989f;
+    --primary: #0a84ff; --on-primary: #ffffff; --accent: #0a84ff;
+    --ok: #30d158; --warn: #ff9f0a; --error: #ff453a; --grey: #98989f; --heat: #30d158;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="cupertino"], :root[data-theme=dark][data-palette="cupertino"] {
+    --bg: #000000; --card: #1c1c1e; --line: #38383a; --line-2: #39393d; --text: #ffffff; --muted: #98989f;
+    --primary: #0a84ff; --on-primary: #ffffff; --accent: #0a84ff;
+    --ok: #30d158; --warn: #ff9f0a; --error: #ff453a; --grey: #98989f; --heat: #30d158;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="newspaper"] {
+  --bg: #f4f2ec; --card: #fbfaf6; --line: #ccc7ba; --line-2: #b3ada0; --text: #171614; --muted: #4f4c45;
+  --primary: #171614; --on-primary: #f4f2ec; --accent: #205ea6;
+  --ok: #2f5233; --warn: #63490a; --error: #8a1c15; --grey: #4f4c45; --heat: #2f5233;
+  --radius: 0rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="newspaper"], :root[data-theme=dark][data-palette="newspaper"] {
+    --bg: #141310; --card: #1c1b16; --line: #322f27; --line-2: #3d3930; --text: #e8e4d9; --muted: #a8a397;
+    --primary: #e8e4d9; --on-primary: #141310; --accent: #66a0c8;
+    --ok: #9dbb96; --warn: #d9b96b; --error: #d8695c; --grey: #a8a397; --heat: #9dbb96;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="newspaper"], :root[data-theme=dark][data-palette="newspaper"] {
+    --bg: #141310; --card: #1c1b16; --line: #322f27; --line-2: #3d3930; --text: #e8e4d9; --muted: #a8a397;
+    --primary: #e8e4d9; --on-primary: #141310; --accent: #66a0c8;
+    --ok: #9dbb96; --warn: #d9b96b; --error: #d8695c; --grey: #a8a397; --heat: #9dbb96;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="cyber"] {
+  --bg: #f2f7f9; --card: #ffffff; --line: #c2d9de; --line-2: #a4c3ca; --text: #0d2129; --muted: #3d616c;
+  --primary: #1c6c66; --on-primary: #ffffff; --accent: #205ea6;
+  --ok: #1c6c66; --warn: #6f5206; --error: #a3266b; --grey: #3d616c; --heat: #1c6c66;
+  --radius: 0.25rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="cyber"], :root[data-theme=dark][data-palette="cyber"] {
+    --bg: #0b0f14; --card: #111820; --line: #1f2c39; --line-2: #2a3947; --text: #d3e3e8; --muted: #92adbb;
+    --primary: #5abdac; --on-primary: #04100f; --accent: #66a0c8;
+    --ok: #5abdac; --warn: #d0a215; --error: #ce5d97; --grey: #92adbb; --heat: #1c6c66;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="cyber"], :root[data-theme=dark][data-palette="cyber"] {
+    --bg: #0b0f14; --card: #111820; --line: #1f2c39; --line-2: #2a3947; --text: #d3e3e8; --muted: #92adbb;
+    --primary: #5abdac; --on-primary: #04100f; --accent: #66a0c8;
+    --ok: #5abdac; --warn: #d0a215; --error: #ce5d97; --grey: #92adbb; --heat: #1c6c66;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="terminal"] {
+  --bg: #f4faf4; --card: #ffffff; --line: #a9c6af; --line-2: #a9c6af; --text: #12391d; --muted: #4b6950;
+  --primary: #176b32; --on-primary: #ffffff; --accent: #205ea6;
+  --ok: #176b32; --warn: #7a5d00; --error: #b91c1c; --grey: #4b6950; --heat: #176b32;
+  --radius: 0rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="terminal"], :root[data-theme=dark][data-palette="terminal"] {
+    --bg: oklch(0 0 0); --card: oklch(0.1149 0 0); --line: oklch(0.3053 0.1039 142.4953); --line-2: #15341f; --text: #7ee787; --muted: #63b871;
+    --primary: #7ee787; --on-primary: oklch(0 0 0); --accent: #66a0c8;
+    --ok: #63b871; --warn: #d0a215; --error: #f87171; --grey: #63b871; --heat: #3fae59;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="terminal"], :root[data-theme=dark][data-palette="terminal"] {
+    --bg: oklch(0 0 0); --card: oklch(0.1149 0 0); --line: oklch(0.3053 0.1039 142.4953); --line-2: #15341f; --text: #7ee787; --muted: #63b871;
+    --primary: #7ee787; --on-primary: oklch(0 0 0); --accent: #66a0c8;
+    --ok: #63b871; --warn: #d0a215; --error: #f87171; --grey: #63b871; --heat: #3fae59;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+:root[data-palette="poster"] {
+  --bg: #ece6ff; --card: #ffffff; --line: #d8d0f2; --line-2: #111111; --text: #111111; --muted: #4a4a4a;
+  --primary: #5b2cff; --on-primary: #ffffff; --accent: #205ea6;
+  --ok: #0e713d; --warn: #9a4d00; --error: #b92a25; --grey: #4a4a4a; --heat: #0e713d;
+  --radius: 0.25rem; --heat-max: 75%;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-flip]):not([data-theme=light])[data-palette="poster"], :root[data-theme=dark][data-palette="poster"] {
+    --bg: #0f0f0f; --card: #1b1b1b; --line: #333333; --line-2: #3a3a3a; --text: #f2f2f2; --muted: #b5b5b5;
+    --primary: #9a7bff; --on-primary: #111111; --accent: #66a0c8;
+    --ok: #5fd38f; --warn: #ffa14d; --error: #ff7a70; --grey: #b5b5b5; --heat: #5fd38f;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root[data-flip]:not([data-theme=light]):not([data-theme=dark])[data-palette="poster"], :root[data-theme=dark][data-palette="poster"] {
+    --bg: #0f0f0f; --card: #1b1b1b; --line: #333333; --line-2: #3a3a3a; --text: #f2f2f2; --muted: #b5b5b5;
+    --primary: #9a7bff; --on-primary: #111111; --accent: #66a0c8;
+    --ok: #5fd38f; --warn: #ffa14d; --error: #ff7a70; --grey: #b5b5b5; --heat: #5fd38f;
+    --heat-max: 45%; color-scheme: dark;
+  }
+}
+
 /* Wealthfolio's --font-mono / --font-sans / --font-serif stacks */
 :root, :root[data-font=mono] { --font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 :root[data-font=sans] { --font: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif; }
@@ -185,12 +347,14 @@ td { overflow-wrap: anywhere; }
 .broker:last-child { border-bottom: none; }
 
 /* Settings */
-nav.subnav { display: flex; gap: 0.375rem; overflow-x: auto; margin: 0.875rem 0 0; padding-bottom: 2px; font-size: 0.8125rem;
+/* Segmented pill track, as Wealthfolio's: grey track, the current page a white pill on it (#25) */
+nav.subnav { display: flex; width: fit-content; max-width: 100%; gap: 2px; overflow-x: auto; margin: 0.875rem 0 0; padding: 3px;
+  background: color-mix(in srgb, var(--line-2) 45%, transparent); border-radius: 9999px; font-size: 0.8125rem;
   scrollbar-width: none; }
 nav.subnav::-webkit-scrollbar { display: none; }
-nav.subnav a { flex: none; padding: 0.375rem 0.75rem; border: 1px solid var(--line); border-radius: 9999px; text-decoration: none;
-  color: var(--muted); background: var(--card); }
-nav.subnav a[aria-current] { border-color: var(--text); color: var(--text); font-weight: 600; }
+nav.subnav a { flex: none; padding: 0.375rem 0.75rem; border: 0; border-radius: 9999px; text-decoration: none;
+  color: var(--muted); background: transparent; }
+nav.subnav a[aria-current] { background: var(--card); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
 ol.steps { padding-left: 1.375rem; margin: 0; } ol.steps li { margin: 0.375rem 0; }
 
 /* Phones: every table row becomes a block, each cell with its column name (data-label). */
@@ -379,3 +543,33 @@ img.app-icon { width: 3rem; height: 3rem; border-radius: 0.375rem; padding: 0.37
 .button svg { width: 1rem; height: 1rem; flex: none; }
 .card.about p a { color: var(--muted); text-decoration: underline; text-underline-offset: 4px; }
 .card.about p a:hover { color: var(--text); }
+
+/* Page head (#25): h1 with its one-line explanation above the cards, everywhere it is used */
+.page-head { margin: 0 0 1rem; }
+.page-head h1 { margin-bottom: 0.25rem; }
+.page-head .muted { margin-top: 0; }
+.brand-icon { display: none; }
+
+/* Desktop icon rail (#25): from 1024px the header becomes a narrow vertical rail of icons (Wealthfolio's
+   "Barra laterale" on large screens) and the content beside it is fluid; phones keep the bottom tab bar */
+@media (min-width: 1024px) {
+  body { padding-left: 4rem; }
+  header { position: fixed; inset: 0 auto 0 0; width: 4rem; height: 100dvh; border-bottom: 0;
+    border-right: 1px solid var(--line); z-index: 40; }
+  header .wrap { flex-direction: column; align-items: center; gap: 0.75rem; height: 100%; max-width: none;
+    padding: 0.75rem 0.375rem; margin: 0; }
+  .brand-icon { display: block; width: 1.75rem; height: 1.75rem; }
+  .brand { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem;
+    margin: 0; border-radius: 9999px; border: 1px solid var(--line); background: var(--card); }
+  .brand-name { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .brand .version, .brand .stage { display: none; }
+  nav.main { flex-direction: column; align-items: stretch; gap: 0.25rem; width: 100%; }
+  nav.main a { flex-direction: column; justify-content: center; padding: 0.625rem 0.25rem; position: relative; }
+  nav.main a .nav-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  nav.main .count { position: absolute; top: 2px; right: 6px; }
+  header form.logout.push-down { margin-top: auto; }
+  main.wrap, footer.wrap, body.settings-wide main.wrap { max-width: none; padding: 1.25rem 1.5rem; }
+  footer.wrap { padding-top: 0; }
+}

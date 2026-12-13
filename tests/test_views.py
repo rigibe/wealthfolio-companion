@@ -104,6 +104,26 @@ def test_the_ui_uses_the_font_chosen_in_wealthfolio(tmp_path, chosen, shown):
     assert _font(client.get("/").text) == shown
 
 
+def _palette(page: str) -> str:
+    return re.search(r'<html[^>]* data-palette="([a-z]+)"', page).group(1)
+
+
+@pytest.mark.parametrize(("chosen", "shown"), [("cupertino", "cupertino"), ("signature", "signature"),
+                                                ("poster", "poster"), ("chrome", "classic"), (None, "classic")])
+def test_the_ui_uses_the_palette_chosen_in_wealthfolio(tmp_path, chosen, shown):
+    # #25: GET /settings carries themeId next to font; an unknown or missing one stays Classic.
+    client, wf, _ = make(tmp_path)
+    first_password(client)
+    assert _palette(client.get("/").text) == "classic"  # nothing read yet
+    if chosen is None:
+        wf.settings = None
+    else:
+        wf.settings["themeId"] = chosen
+    token = csrf(client, "/setup/wealthfolio")
+    client.post("/setup/wealthfolio", data={"csrf": token, "url": "http://wf.local:8080/", "password": PASSWORD})
+    assert _palette(client.get("/").text) == shown
+
+
 def test_every_run_reads_the_font_again(tmp_path):
     client, wf, _ = make(tmp_path)
     first_password(client)
@@ -150,7 +170,8 @@ def test_the_language_is_chosen_on_the_page_appearance_light_or_dark_in_the_head
     r = client.post("/theme", data={"csrf": token, "next": "/check"}, follow_redirects=False)
     assert (r.status_code, r.headers["location"]) == (303, "/check")
     for path in ("/", "/check", "/settings"):  # every page, not only the one it was clicked on
-        assert '<html lang="de" data-font="mono" data-theme="system" data-flip>' in client.get(path).text
+        assert ('<html lang="de" data-font="mono" data-palette="classic" data-theme="system" data-flip>'
+                in client.get(path).text)
     assert 'aria-pressed="true"' in client.get("/broker").text
     client.post("/theme", data={"csrf": token, "next": "/"})
     assert "data-flip" not in client.get("/broker").text  # and back
@@ -183,16 +204,18 @@ def test_font_and_theme_are_chosen_on_the_page_appearance(tmp_path):
     assert '<span class="tile-face font-mono" aria-hidden="true">Aa</span>' in page
     assert re.findall(r'name="scheme" value="([a-z]+)"', page) == ["light", "dark", "system"]
     assert 'name="scheme" value="system" checked' in page and "<script" not in page
-    assert _html(page) == '<html lang="de" data-font="mono" data-theme="system">'
+    assert _html(page) == '<html lang="de" data-font="mono" data-palette="classic" data-theme="system">'
 
     r = client.post("/appearance", data={"csrf": token, "language": "de", "font": "serif", "scheme": "dark"})
-    assert "Gespeichert." in r.text and _html(r.text) == '<html lang="de" data-font="serif" data-theme="dark">'
+    assert "Gespeichert." in r.text and _html(r.text) == (
+        '<html lang="de" data-font="serif" data-palette="classic" data-theme="dark">')
     c = config_mod.load(tmp_path)
     assert (c.ui_font, c.ui_scheme) == ("serif", "dark")
     assert 'name="font" value="serif" checked' in r.text and 'name="scheme" value="dark" checked' in r.text
     # The header's symbol turns a fixed scheme round on the server; "system" in the CSS (data-flip).
     client.post("/theme", data={"csrf": token, "next": "/"})
-    assert _html(client.get("/").text) == '<html lang="de" data-font="serif" data-theme="light" data-flip>'
+    assert _html(client.get("/").text) == (
+        '<html lang="de" data-font="serif" data-palette="classic" data-theme="light" data-flip>')
     client.post("/theme", data={"csrf": token, "next": "/"})
 
     for bad in ({"font": "comic"}, {"scheme": "sepia"}, {"font": "font-sans"}):
@@ -204,9 +227,9 @@ def test_font_and_theme_are_chosen_on_the_page_appearance(tmp_path):
     assert config_mod.load(tmp_path).ui_language == "de"
     # A form without the fields (the language only) keeps them; back to Wealthfolio's font.
     client.post("/appearance", data={"csrf": token, "language": "de"})
-    assert _html(client.get("/").text) == '<html lang="de" data-font="serif" data-theme="dark">'
+    assert _html(client.get("/").text) == '<html lang="de" data-font="serif" data-palette="classic" data-theme="dark">'
     client.post("/appearance", data={"csrf": token, "language": "de", "font": "auto", "scheme": "system"})
-    assert _html(client.get("/").text) == '<html lang="de" data-font="mono" data-theme="system">'
+    assert _html(client.get("/").text) == '<html lang="de" data-font="mono" data-palette="classic" data-theme="system">'
     assert config_mod.load(tmp_path).ui_font == ""
 
 

@@ -8,6 +8,9 @@ dist/
 /data/
 *.whl
 
+# Local scratchpad (e.g. Wealthfolio reference screenshots dropped in during design work); never committed.
+/scratchpad/
+
 # Never in the repository: keys, credentials, the service's data and its backups (see .gitleaks.toml).
 .env
 .env.*
