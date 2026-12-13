@@ -352,6 +352,21 @@ def test_a_depot_read_error_is_operational_and_still_shows_the_summary(tmp_path)
     assert "Unvollständige Analyse" in summary and "Finanzielle Befunde:" in summary  # not blanked, not conflated
 
 
+def test_still_reading_positions_mark_the_analysis_incomplete(tmp_path):
+    client, _ = _client(tmp_path)
+    ctx = client.app.inner.state.ctx
+    ctx.running.set()
+    ctx.job = "X-Ray"  # the depot read is going on
+    try:
+        page = client.get("/lookthrough").text
+    finally:
+        ctx.running.clear()
+        ctx.job = ""
+    summary = _summary(page)
+    assert "Unvollständige Analyse" in summary and "werden gerade gelesen" in summary
+    assert "Finanzielle Befunde:" in summary  # the available results are not blanked while reading
+
+
 def test_the_data_quality_shows_a_retained_lists_date_and_the_later_failure_independently(tmp_path, seed_fund,
                                                                                             monkeypatch):
     from brokersync import fund_snapshot
