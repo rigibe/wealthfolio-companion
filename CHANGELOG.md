@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+<- **Overview is the start page; Services is the switchboard.** Opening the Companion now lands on an overview: the setup steps still missing (optional ones marked), what needs attention first (broker problems with links to their login, unknown-booking and check pages, services still missing a prerequisite, funds without a holdings list, update and retired notices), then brokers, services and funds compactly. It switches, fetches and logs in nothing itself - every action stays on its owning page. *Services* moved from `/` to `/services` as the central control for everything that writes or publishes into Wealthfolio; all service pages, switches and bookmarks keep working, and signing in (or setting the first password) lands on the overview.
+
 - **X-Ray: ETF value coverage (#29).** Beside the count of funds with and without a holdings list, the page now shows what share of the *value* invested in ETFs their lists represent: each fund contributes its value times the weight its list states (clamped - an incomplete list counts only its represented portion and is never scaled up, a rounded overweight one at most itself), a missing list counts with nothing represented, and direct holdings and cash never enter the denominator. Synthetic basket lists (swap/fund holdings) are counted in neither sum and named apart with their value - when nothing countable remains the coverage is shown as unavailable rather than as a percentage, and with no ETFs as not applicable. Exposures, findings and the X-Ray addon are unchanged.
 
 ## 0.1.0b23

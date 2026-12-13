@@ -1632,4 +1632,36 @@ EN: dict[str, str] = {
     "Noch kein Durchlauf.": "No pass yet.",
     "Verrechnungskonto in Wealthfolios Ausgaben-Tracker: Dienst Ausgaben-Tracker":
         "Cash account in Wealthfolio's spending tracker: service Spending tracker",
+    # Overview and services navigation (#31, spec #28)
+    "Was gerade Aufmerksamkeit braucht, kompakt - und wo es zu tun ist. Geschaltet, abgerufen oder geändert "
+    "wird auf den verlinkten Seiten.":
+        "What needs attention right now, compactly - and where to deal with it. Switching, fetching and changes "
+        "happen on the linked pages.",
+    "Braucht deine Aufmerksamkeit": "Needs your attention",
+    "Gerade kein Handlungsbedarf": "Nothing needs attention right now",
+    "Der Broker-Status konnte nicht gelesen werden.": "The broker status could not be read.",
+    "Auf der Seite Broker ausblenden": "Hide it on the page Brokers",
+    "Broker und ihr letzter Abruf": "Brokers and their last fetch",
+    "Details auf der Seite Broker": "Details on the page Brokers",
+    "Dienste, ihr Schaltzustand und was ihnen noch fehlt": "Services, their switch state and what they still lack",
+    "Was noch fehlt": "What is still missing",
+    "ein": "on",
+    "Dienste schalten und einstellen": "Switch and set up services",
+    "Die Positionen werden gerade gelesen. Die Seite X-Ray zeigt dann, ob eine Positionsliste fehlt.":
+        "The positions are being read. The X-Ray page will then show whether a holdings list is missing.",
+    "Die Positionen konnten nicht gelesen werden.": "The positions could not be read.",
+    "Ein Fonds ohne Positionsliste": "One fund without a holdings list",
+    "{n} Fonds ohne Positionsliste": "{n} funds without a holdings list",
+    "{with_list} von {total} Fonds mit Positionsliste": "{with_list} of {total} funds with a holdings list",
+    "Kein ETF im gelesenen Depot gefunden.": "No ETF found in the depot that was read.",
+    "Seite X-Ray öffnen": "Open the X-Ray page",
+    "Passwort gespeichert. Die Übersicht zeigt, was noch einzurichten ist.":
+        "Password saved. The overview shows what still needs setting up.",
+    " Der Abgleich wird beim nächsten Abruf neu berechnet - auf der Seite Broker bei {label} „Jetzt abrufen“ "
+    "klicken.":
+        " The comparison is recomputed at the next fetch - click “Fetch now” for {label} on the page Brokers.",
+    "Zentrale Steuerung für alles, was in dein Wealthfolio schreibt oder veröffentlicht. Jeder Dienst lässt "
+    "sich einzeln ein- und ausschalten; eingestellt wird er auf seiner eigenen Seite.":
+        "Central control for everything that writes or publishes into your Wealthfolio. Each service can be "
+        "switched on and off on its own; it is set up on its own page.",
 }
