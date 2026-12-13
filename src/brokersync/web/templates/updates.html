@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "_forms.html" import reauth_field with context %}{% block title %}{{ _("Updates") }}{% endblock %}
 {% block content %}
+<div class="page-head"><h1>{{ _("Updates") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Updates") }}</h1>
   <p>{{ _("Installiert: Version {version}.", version=installed) }}{% if newest %} {{ _("Neueste Version auf GitHub: {version}.", version=newest) }}{% endif %}</p>
   {% if container %}
   <p>{{ _("Dieser Dienst läuft als Docker-Container: Eine neue Version ist ein neues Image. Zum Aktualisieren auf dem Rechner mit dem Container ./pull-verified-image.sh --env .env &lt;Version&gt; ausführen (prüft Signatur und Herkunft des Images), danach docker compose pull companion und docker compose up -d - die Daten bleiben im Volume, beim Start werden sie auf den neuen Stand gebracht.") }}</p>

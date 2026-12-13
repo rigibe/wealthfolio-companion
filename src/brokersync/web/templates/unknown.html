@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ _("Unbekannte Buchungen") }}{% endblock %}
 {% block content %}
 {% set KIND = {"buy": _("Kauf"), "sell": _("Verkauf"), "in": _("Einbuchung ohne Zahlung"), "out": _("Ausbuchung ohne Zahlung"), "split": _("Split / Reverse Split"), "swap_out": _("Tausch: alte Position raus"), "swap_in": _("Tausch: neue Position rein")} %}
+<div class="page-head"><h1>{{ _("Unbekannte Buchungen") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Unbekannte Buchungen") }}</h1>
   <p>{{ _("Diese Buchungen kennt der Dienst noch nicht. Sie wurden <strong>nicht</strong> nach Wealthfolio übernommen – vervollständige sie hier, dann bucht der nächste Abruf sie, oder trage sie von Hand ein. Mit <em>Fehlerbericht auf GitHub</em> meldest du einen Typ, damit er künftig unterstützt wird: GitHub öffnet sich mit vorausgefülltem Text (IBANs und lange Nummern geschwärzt). Der Bericht ist öffentlich – prüfe ihn vor dem Absenden.") }}</p>
   {% if events %}
   <div class="table"><table>

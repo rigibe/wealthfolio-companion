@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% block title %}{{ _("Wertpapiere") }}{% endblock %}
 {% block content %}
+<div class="page-head"><h1>{{ _("Wertpapiere") }}</h1></div>
 <div class="card">
-  <h1>{{ _("Wertpapiere") }}</h1>
   <p>{{ _("Broker melden Wertpapiere per ISIN. Soll Wealthfolio ein Wertpapier unter einem anderen Symbol führen (z.&nbsp;B. dem Ticker, unter dem es schon in Wealthfolio steht), trage es hier ein. Ohne Eintrag wird die ISIN verwendet.") }}</p>
   {% if mappings %}
   <ul class="rows compact">

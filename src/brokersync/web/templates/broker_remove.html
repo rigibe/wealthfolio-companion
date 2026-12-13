@@ -1,8 +1,8 @@
 {% extends "base.html" %}{% block title %}{{ _("Broker entfernen") }}{% endblock %}
 {% block content %}
 {% from "_forms.html" import invalid, error, reauth_field with context %}
+<div class="page-head"><h1>{{ _("{label} entfernen", label=adapter.label) }}</h1></div>
 <div class="card">
-  <h1>{{ _("{label} entfernen", label=adapter.label) }}</h1>
   <p>{{ _("Löscht die Einstellungen, die gespeicherten Zugangsdaten und den Abrufstand von {label}. Die Buchungen in Wealthfolio bleiben.", label=adapter.label) }}</p>
   <form method="post" action="/brokers/{{ key }}/remove">
     <input type="hidden" name="csrf" value="{{ csrf }}">
