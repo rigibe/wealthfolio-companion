@@ -1,4 +1,5 @@
-"""The daily pages: overview (a traffic light per broker), "Jetzt abrufen", settings index, unknown bookings."""
+"""The daily pages: the overview (``/``, what needs attention, linking to the pages that own each action),
+the broker page (a traffic light per broker), "Jetzt abrufen", settings index, unknown bookings."""
 
 from __future__ import annotations
 
@@ -15,7 +16,18 @@ from decimal import Decimal, InvalidOperation
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from ... import __version__, container, crypto, meta_keys, redact, retired, swap, unknown_booking, updates
+from ... import (
+    __version__,
+    container,
+    crypto,
+    fund_snapshot,
+    meta_keys,
+    redact,
+    retired,
+    swap,
+    unknown_booking,
+    updates,
+)
 from ... import config as config_mod
 from ...sync import AlreadyRunning, is_running
 from ...wealthfolio import WealthfolioError
@@ -27,6 +39,106 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 TIMER = "wealthfolio-companion-run.timer"
+
+
+def _brokers_safe(ctx: AppContext, c: config_mod.Config, secrets_: dict):
+    """(shown brokers, brokers for the checklist, unavailable): one broker's broken read must not break
+    the overview - it shows as unavailable there, the broker page itself stays the error page."""
+    try:
+        brokers = _brokers(ctx, c, secrets_)
+        return brokers, brokers, False
+    except Exception:
+        log.exception("overview: broker status could not be read")
+        stored = [b for b in secrets_.get("brokers", {}).values() if isinstance(b, dict)]
+        fallback = [{"has_credentials": bool(b.get("credentials"))} for b in stored] or \
+                   [{"has_credentials": False}]
+        return [], fallback, True
+
+
+def _broker_attention(brokers: list[dict]) -> list[dict]:
+    """A red or yellow broker's reasons, red first, each linking where it is handled (the dashboard's
+    targets: the login flow, *Unbekannt*, *Prüfung* - or the broker's card on the broker page)."""
+    items = []
+    for b in brokers:
+        if b["light"] not in ("red", "yellow"):
+            continue
+        for text, target in b["reasons"]:
+            href = {"login": f"/brokers/{b['key']}/login?run=1", "unknown": "/unknown",
+                    "check": f"/check#broker-{b['key']}"}.get(target, f"/broker#broker-{b['key']}")
+            items.append({"label": b["label"], "text": text, "href": href, "light": b["light"]})
+    items.sort(key=lambda i: i["light"] != "red")  # stable: red reasons before yellow ones
+    return items
+
+
+def _service_rows(request: Request, ctx: AppContext, c: config_mod.Config) -> list[dict]:
+    """Every service's on/off for the overview's compact table, with what it still needs (``missing``):
+    shown where a service is on, waiting to switch on, or lacks something of its own - the general
+    "connect Wealthfolio first" is the checklist's step, not repeated on every row."""
+    from .services import SERVICES, missing
+
+    pending = request.session.get("enable_service")
+    rows = []
+    for key, name, _text in SERVICES:
+        lacking = missing(ctx, key, c)
+        shown = lacking if c.service(key) or pending == key or \
+            (lacking and lacking[1] != "/setup/wealthfolio") else None
+        rows.append({"key": key, "name": name, "on": c.service(key), "optional": key != "sync",
+                     "missing": shown, "pending": pending == key})
+    return rows
+
+
+def _funds_overview(ctx: AppContext, c: config_mod.Config) -> dict:
+    """The funds' list state as the already-read depot has it - never a Wealthfolio read of its own,
+    never findings: cold cache or a failed read stays a reading/error state, not a count of zero."""
+    if not ctx.depot_at:
+        return {"state": "reading"}
+    if ctx.depot_error:
+        return {"state": "error"}
+    try:
+        facts = fund_snapshot.FundSnapshot(ctx.state, ctx.depot).all()
+    except Exception:
+        log.exception("overview: fund facts could not be read")
+        return {"state": "error"}
+    etfs = [f for f in facts if f.has_list or f.is_fund]
+    pending = [f for f in etfs if not f.has_list]
+    lang = c.ui_language
+    return {"state": "ready", "etfs": len(etfs), "with_list": len(etfs) - len(pending),
+            "pending": len(pending),
+            "pending_text": translate("Ein Fonds ohne Positionsliste", lang) if len(pending) == 1 else
+            translate("{n} Fonds ohne Positionsliste", lang, n=len(pending)) if pending else None,
+            "summary": translate("{with_list} von {total} Fonds mit Positionsliste", lang,
+                                 with_list=len(etfs) - len(pending), total=len(etfs)) if etfs else None}
+
+
+@router.get("/", response_class=HTMLResponse)
+def overview_page(request: Request, ctx: Ctx):
+    """The start page (#31): first-setup steps still missing, then what needs attention (broker lights,
+    services lacking their prerequisites, missing fund lists, update and retired notices), then the
+    brokers, services and funds compactly. Everything actionable links to its owning page; nothing is
+    switched, fetched or logged in from here, and no Wealthfolio read happens for this page."""
+    c = ctx.cfg()
+    secrets_ = ctx.vault.load()
+    brokers, checklist_brokers, unavailable = _brokers_safe(ctx, c, secrets_)
+    configured = [b for b in brokers if b["config"].enabled or b["has_credentials"]]
+    rows = _service_rows(request, ctx, c)
+    funds = _funds_overview(ctx, c)
+    checklist = _checklist(ctx, c, secrets_, checklist_brokers)
+    xray_status = json.loads(ctx.state.meta(meta_keys.XRAY_ADDON_STATUS()) or "{}")
+    update = updates.available(ctx.state, __version__)
+    retired_notices = retired.notices(ctx.state)
+    sync_off = not c.service("sync")
+    wf_attention = not _wf_done(secrets_) and checklist is None
+    needs_attention = bool(unavailable or wf_attention or update or retired_notices or sync_off
+                           or _broker_attention(configured)
+                           or [r for r in rows if r["pending"] or (r["on"] and r["missing"])]
+                           or (funds.get("pending") or 0)
+                           or (c.service("xray") and xray_status and not xray_status.get("ok")))
+    return ctx.render(request, "overview.html", brokers=configured, brokers_unavailable=unavailable,
+                      broker_attention=_broker_attention(configured), services=rows, funds=funds,
+                      checklist=checklist, sync_off=sync_off, update=update,
+                      retired_notices=retired_notices, wf_attention=wf_attention,
+                      xray_status=xray_status, xray_on=c.service("xray"),
+                      needs_attention=needs_attention)
 
 
 @router.get("/broker", response_class=HTMLResponse)

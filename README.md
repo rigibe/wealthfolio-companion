@@ -52,7 +52,7 @@ flowchart LR
   W -->|lists + values of your positions| X
 ```
 
-**Wealthfolio Companion** is the companion to Wealthfolio: it talks to brokers, banks and ETF issuers and writes only through Wealthfolio's own API. Every service that writes something into Wealthfolio can be switched on and off on its own on the start page *Services*. The **[X-Ray addon](https://github.com/waldonso2/wealthfolio-companion-addon-xray)** shows the look-through into your ETFs right inside Wealthfolio. It makes no network requests itself and only reads what the companion stores there.
+**Wealthfolio Companion** is the companion to Wealthfolio: it talks to brokers, banks and ETF issuers and writes only through Wealthfolio's own API. The start page *Overview* shows what still needs setting up and what needs attention, and links to the page that owns each action. Every service that writes or publishes something into Wealthfolio can be switched on and off on its own on the page *Services*. The **[X-Ray addon](https://github.com/waldonso2/wealthfolio-companion-addon-xray)** shows the look-through into your ETFs right inside Wealthfolio. It makes no network requests itself and only reads what the companion stores there.
 
 ## Requirements
 
@@ -464,7 +464,7 @@ A new installation starts in English; the first page also offers *Deutsch*, and 
 2. **Certificate:** confirm the browser's warning the first time. On the page *Security*, download the CA certificate and import it once; after that the connection counts as secure.
 3. **Connect Wealthfolio:** address and password. *Test only* checks the connection without saving.
 4. **Set up a broker:** credentials, the two accounts and the start date. The service then logs in and asks for a TAN or an app confirmation.
-5. **Switch the services on:** on the start page *Services*, switch on the **Broker sync** and whatever else you want. On a new installation everything is off; if something is missing, the settings it needs open.
+5. **Switch the services on:** on the page *Services*, switch on the **Broker sync** and whatever else you want - the other services are optional. On a new installation everything is off; if something is missing, the settings it needs open. The *Overview* start page shows the steps still missing until then.
 6. **Notifications:** subscribe to the topic from the page *Notifications* in the ntfy app.
 7. **First fetch:** page *Brokers* → **Fetch all**. After that the fetch runs every morning between 6:00 and 6:45 (German time).
 

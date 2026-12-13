@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Overview is the start page; Services is the switchboard.** Opening the Companion now lands on an overview: the setup steps still missing (optional ones marked), what needs attention first (broker problems with links to their login, unknown-booking and check pages, services still missing a prerequisite, funds without a holdings list, update and retired notices), then brokers, services and funds compactly. It switches, fetches and logs in nothing itself - every action stays on its owning page. *Services* moved from `/` to `/services` as the central control for everything that writes or publishes into Wealthfolio; all service pages, switches and bookmarks keep working, and signing in (or setting the first password) lands on the overview.
+
 ## 0.1.0b23
 
 - **Wealthfolio look (#25): the UI follows the instance's theme.** Companion now reads `themeId` from Wealthfolio's `GET /settings` next to the font and renders in that palette — all eight curated themes (Signature, Classic, Ember, Cupertino, Newspaper, Cyber, Terminal, Poster), light and dark, with Classic as the fallback. On wide screens the main navigation becomes a vertical icon rail with fluid content beside it, as in Wealthfolio's sidebar navigation; below 1024px and on phones the layout is unchanged. No scripts or external assets are added, and no page shows new content.

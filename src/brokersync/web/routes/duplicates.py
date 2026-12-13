@@ -59,7 +59,7 @@ def duplicates_remove(request: Request, ctx: Ctx, broker: str = Form(...), confi
     if done:
         # The check on the status page was computed with the duplicates in it.
         ctx.state.clear_reconcile(broker)
-        message += tr(request, " Der Abgleich wird beim nächsten Abruf neu berechnet - auf der Startseite bei "
+        message += tr(request, " Der Abgleich wird beim nächsten Abruf neu berechnet - auf der Seite Broker bei "
                                "{label} „Jetzt abrufen“ klicken.", label=ctx.adapters[broker].label)
     if errors:
         message += tr(request, " {n} nicht entfernt: {errors}", n=len(errors), errors="; ".join(errors[:3]))
