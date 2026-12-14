@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+## 0.1.0b25
+
+- **Isolated ETF demo (#37, spec #36).** A separate local Compose demo (`deploy/demo/`, `docs/DEMO.md`) starts Wealthfolio (pinned by version and digest) and Companion on loopback only, with documented public demo passwords for both applications and no interactive first-password setup: the env-gated one-shot `wealthfolio-companion demo-init` (only with `COMPANION_DEMO=1` in the demo Compose file) sets the demo credentials through the existing vault/config paths only where they are absent, then seeds two accounts and seven fabricated ETF positions (SPDR, Invesco, iShares swap and EUR-hedged bond, Xtrackers, Amundi, Vanguard; 25 activities under `[SYNC demo:<id>]` references) through Wealthfolio's API. Seeding is restart-safe and resumable after an interruption, writes its completion marker only after verifying every activity, and never recreates a demo activity deleted afterwards — it fails loudly instead and names the demo-only reset. Production authentication and the first-password setup code are unchanged, no broker is configured, and Dependabot watches the demo's Wealthfolio pin.
+
 ## 0.1.0b24
 
 - **X-Ray: optional addon and taxonomy context (#32).** The X-Ray page now explains in its own card that Companion's analysis works without the optional *X-Ray in Wealthfolio* addon (which only publishes the fund lists for the addon), links to `/services/xray` as its sole configuration page, and shows the lists available in Companion (funds with/without a list) apart from Companion's last storing attempt for the addon - a skipped, unchanged check reads as nothing newly written, and neither freshness nor what Wealthfolio still holds is claimed without a read-back. The countries-and-sectors section now spells out that the display uses the providers' spellings and excludes your own Wealthfolio assignments, while only the *Countries & Sectors* service merges equivalent names into Wealthfolio's categories when publishing (never replacing your assignments), linked from `/services/taxonomies`. Viewing or fetching lists enables no service.
