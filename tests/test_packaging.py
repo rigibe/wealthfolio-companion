@@ -127,6 +127,77 @@ def test_backups_are_never_readable_by_others():
                 assert "umask 077" in line, f"{path.name}: {line.strip()}"
 
 
+def _shell_without_comment(line: str) -> str:
+    """The line up to a shell comment: a # at a word boundary outside quotes (strings kept)."""
+    quote = ""
+    escaped = False
+    for i, char in enumerate(line):
+        if escaped:
+            escaped = False
+        elif char == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            if char == quote:
+                quote = ""
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (i == 0 or line[i - 1] in " \t;&|()"):
+            return line[:i]
+    return line
+
+
+def _shell_without_strings(line: str) -> str:
+    """The line without its comment and with quoted strings blanked to "" - a chmod named in a message is not a
+    command. A string holding only "$VAR" keeps the variable, the argument a command acts on."""
+    out: list[str] = []
+    quote = ""
+    escaped = False
+    buffered = ""
+    for char in _shell_without_comment(line):
+        if quote == "'":
+            if char == "'":
+                quote = ""
+        elif quote == '"':
+            if escaped:
+                escaped, buffered = False, buffered + char
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quote = ""
+                out.append(buffered if re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", buffered) else '""')
+                buffered = ""
+            else:
+                buffered += char
+        elif char in "'\"":
+            quote, buffered = char, ""
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def test_demo_setup_never_loosens_a_secret_file_mode():
+    """demo_setup.sh creates companion.key and .env: every chmod in it must be exactly 600 (security.md's 0600
+    rule) - a chmod 644 here left the key readable by others and neither ruff, mypy nor shellcheck saw it."""
+    text = re.sub(r"\\\n", " ", (ROOT / "scripts" / "demo_setup.sh").read_text())
+    modes = []
+    for line in text.splitlines():
+        modes += [match.group(1) for match in
+                  re.finditer(r"\bchmod\b(?:\s+--?[A-Za-z-]+)*\s+([^\s;()]+)", _shell_without_strings(line))]
+    assert modes, "demo_setup.sh: no chmod found - its 600 modes must stay asserted here"
+    assert "644" not in modes, modes
+    assert all(mode == "600" for mode in modes), modes
+
+
+def test_demo_setup_creates_the_key_and_env_under_umask_077():
+    """companion.key and .env must never exist readable by others, not even between creation and a later chmod 600:
+    created under `umask 077`, or placed by `install -m 600`."""
+    text = re.sub(r"\\\n", " ", (ROOT / "scripts" / "demo_setup.sh").read_text())
+    code = "\n".join(_shell_without_strings(line) for line in text.splitlines())
+    key = r"\(umask 077;[^)\n]*>\s*\$KEY_FILE|install -m 600[^\n]*\$KEY_FILE"
+    env = r"\(umask 077;[^)\n]*(?:\btouch\s+\$ENV_FILE|>\s*\$ENV_FILE)|install -m 600[^\n]*\$ENV_FILE"
+    assert re.search(key, code), "companion.key is not created under umask 077 / install -m 600"
+    assert re.search(env, code), ".env is not created under umask 077 / install -m 600"
+
 
 UNITS = ROOT / "deploy" / "systemd"
 SANDBOX = ("NoNewPrivileges=true", "ProtectSystem=strict", "ProtectHome=true", "PrivateTmp=true", "PrivateDevices=true",

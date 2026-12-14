@@ -8,9 +8,11 @@
 # then the smoke project (and only it) is removed with down -v.
 # Issuer look-through is deliberately not asserted: it needs the live network and is not a startup
 # prerequisite of the demo.
+# SMOKE_HOST overrides where curl reaches the published ports (default 127.0.0.1; the binds stay loopback).
 set -euo pipefail
 
 IMAGE="${1:-companion:ci}"
+SMOKE_HOST="${SMOKE_HOST:-127.0.0.1}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 PROJECT="wealthfolio-companion-demo-smoke-$$"
@@ -50,7 +52,7 @@ fail() { echo "demo smoke: $*" >&2; compose logs --tail=80 >&2 || true; exit 1; 
 wf_login() {  # prints the wf_session token; empty while Wealthfolio is not up yet
   local headers="$WORK/wf-headers" token
   curl -s -D "$headers" -o /dev/null -H 'content-type: application/json' \
-    -d "{\"password\":\"$WF_PASSWORD\"}" http://127.0.0.1:18088/api/v1/auth/login || true
+    -d "{\"password\":\"$WF_PASSWORD\"}" "http://$SMOKE_HOST:18088/api/v1/auth/login" || true
   token="$(sed -n 's/^[Ss]et-[Cc]ookie: wf_session=\([^;]*\).*/\1/p' "$headers" 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
   printf '%s' "$token"
 }
@@ -70,20 +72,20 @@ TOKEN=""
 wf_ready() { TOKEN="$(wf_login)"; [ -n "$TOKEN" ]; }
 
 wait_for wf_ready || fail "Wealthfolio did not accept the demo password"
-wait_for curl -fsk -o /dev/null https://127.0.0.1:18443/healthz || fail "Companion UI did not come up"
+wait_for curl -fsk -o /dev/null "https://$SMOKE_HOST:18443/healthz" || fail "Companion UI did not come up"
 
 # Companion login with the demo UI password (the normal /login, no setup code involved).
-curl -sk -c "$WORK/cookies" -o /dev/null https://127.0.0.1:18443/login
+curl -sk -c "$WORK/cookies" -o /dev/null "https://$SMOKE_HOST:18443/login"
 curl -sk -b "$WORK/cookies" -c "$WORK/cookies" -o /dev/null -w '%{http_code}' \
-  --data-urlencode "password=$UI_PASSWORD" https://127.0.0.1:18443/login >"$WORK/login-code"
+  --data-urlencode "password=$UI_PASSWORD" "https://$SMOKE_HOST:18443/login" >"$WORK/login-code"
 grep -qx '303' "$WORK/login-code" || fail "Companion rejected the demo UI password"
-curl -sk -b "$WORK/cookies" -o /dev/null -w '%{http_code} %{redirect_url}' https://127.0.0.1:18443/ >"$WORK/home"
+curl -sk -b "$WORK/cookies" -o /dev/null -w '%{http_code} %{redirect_url}' "https://$SMOKE_HOST:18443/" >"$WORK/home"
 grep -q '^200' "$WORK/home" || fail "Companion home is not reachable after the demo login"
 
 # P2: the running Companion itself reaches Wealthfolio through its configured address and stored
 # password - the broker page lists Wealthfolio's accounts from a live read (wf_accounts); with a
 # wrong address or a stale password the account options would be empty.
-curl -sk -b "$WORK/cookies" -o "$WORK/brokers-page" https://127.0.0.1:18443/brokers/dkb \
+curl -sk -b "$WORK/cookies" -o "$WORK/brokers-page" "https://$SMOKE_HOST:18443/brokers/dkb" \
   || fail "Companion broker page is not reachable"
 if ! grep -q 'Demo Cash' "$WORK/brokers-page" || ! grep -q 'Demo Depot' "$WORK/brokers-page"; then
   fail "Companion did not list the demo accounts read from Wealthfolio (configured address/password)"
@@ -102,10 +104,10 @@ check_port companion 8090
 check_port wealthfolio 8088
 
 check_demo() {  # $1: WF token; prints "<activities> <positions>"
-  TOKEN="$1" EXPECTED_ISINS="$EXPECTED_ISINS" python3 - <<'PY'
+  TOKEN="$1" EXPECTED_ISINS="$EXPECTED_ISINS" SMOKE_HOST="$SMOKE_HOST" python3 - <<'PY'
 import json, os, urllib.request
 
-base = "http://127.0.0.1:18088/api/v1"
+base = f"http://{os.environ.get('SMOKE_HOST', '127.0.0.1')}:18088/api/v1"
 token = os.environ["TOKEN"]
 
 def call(method, path, body=None):
@@ -139,7 +141,7 @@ before="$(check_demo "$TOKEN")" || fail "the seeded demo does not hold 25 activi
 compose restart companion wealthfolio >/dev/null
 TOKEN=""
 wait_for wf_ready || fail "Wealthfolio did not accept the demo password after the restart"
-wait_for curl -fsk -o /dev/null https://127.0.0.1:18443/healthz \
+wait_for curl -fsk -o /dev/null "https://$SMOKE_HOST:18443/healthz" \
   || fail "Companion UI did not come back after the restart"
 compose run --rm demo-init >/dev/null || fail "a repeated demo-init failed"
 after="$(check_demo "$TOKEN")" || fail "the demo changed across the restart"

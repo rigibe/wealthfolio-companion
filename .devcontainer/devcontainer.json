@@ -5,6 +5,9 @@
     "context": ".."
   },
   "remoteUser": "developer",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
   "postCreateCommand": "pip install --no-deps --no-build-isolation -e . && pip check",
   "customizations": {
     "vscode": {
