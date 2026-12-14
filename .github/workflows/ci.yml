@@ -110,6 +110,9 @@ jobs:
           persist-credentials: false
       - run: docker build -t companion:ci .
       - run: scripts/docker_smoke.sh companion:ci
+      # The isolated ETF demo (#37) on the freshly built image: fresh seeding, both demo logins,
+      # seven positions, restart without duplicates, loopback only - its own throwaway project.
+      - run: scripts/demo_smoke.sh companion:ci
 
   workflows:
     # The workflows themselves: injection, permissions, cache poisoning (zizmor).

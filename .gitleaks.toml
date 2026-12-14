@@ -13,6 +13,8 @@ regexes = [
   '''^Moewe-Kartoffel-Jazz-71$''',  # a new UI password in tests/test_ui_sessions.py
   '''^Geh3im-Broker-PIN$''',      # a broker credential in tests/test_events.py (must not reach the event log)
   '''^pk_test-logo-key-123$''',   # logo.dev key in tests/test_logos.py
+  '''^Companion-Demo-18443!$''',   # public demo-only Companion UI password (demo.py, docs/DEMO.md)
+  '''^Wealthfolio-Demo-18088!$''', # public demo-only Wealthfolio password (demo.py, scripts/demo_setup.sh)
 ]
 # GitHub's public attestation answer for a real release (certificates, signatures, log ids - nothing secret).
 paths = [

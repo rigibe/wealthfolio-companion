@@ -1,0 +1,97 @@
+# Isolated Wealthfolio + Companion ETF demo (#37, spec #36) - separate from production on purpose:
+# own project, ports, volumes, keys and credentials; every port bound to localhost only.
+#
+#   ../../scripts/demo_setup.sh . <companion-version>   # companion.key, .env (600) with the WF secret
+#                                                       # key, the demo password hash and COMPANION_IMAGE
+#                                                       # (cosign-verified digest, never a tag)
+#   docker compose up -d                                # demo-init seeds, then the companion starts
+#   https://127.0.0.1:18443                             # Companion (demo UI password, docs/DEMO.md)
+#   http://localhost:18088                              # Wealthfolio (demo password, docs/DEMO.md)
+#
+# Stop: docker compose down        Remove only the demo data: docker compose -p wealthfolio-companion-demo down -v
+# The demo configures no broker and touches no production installation. Never run demo-init against
+# production data: it refuses without COMPANION_DEMO=1, and that flag exists only in this file.
+name: wealthfolio-companion-demo
+services:
+  companion:
+    # Only the digest scripts/pull-verified-image.sh verified - never a tag; Compose refuses without it.
+    image: ${COMPANION_IMAGE:?run scripts/demo_setup.sh first}
+    container_name: wealthfolio-companion-demo-companion
+    hostname: companion            # the name in the UI's certificate
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18443:8443"
+      - "127.0.0.1:18090:8090"
+    environment:
+      TZ: Europe/Berlin
+      COMPANION_DEMO: "1"          # demo Compose only - demo-init refuses to run without it
+    secrets:
+      - companion-key
+    volumes:
+      - companion-data:/data
+      - companion-tls:/tls
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      demo-init:
+        condition: service_completed_successfully
+
+  wealthfolio:
+    # Wealthfolio pinned by version and digest (3.13.1, resolved from the registry at implementation
+    # time; >= 3.11 is required - addon storage) - not covered by the companion's signature check.
+    # Bump deliberately: replace tag and digest together (Dependabot proposes, docs/DEMO.md explains).
+    image: wealthfolio/wealthfolio:3.13.1@sha256:a51bf08440ec3c517b728e4d5a7d9134cc564e1749eec45bd4f0b7f39573336e
+    container_name: wealthfolio-companion-demo-wealthfolio
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18088:8088"
+    volumes:
+      - wealthfolio-data:/data
+    environment:
+      WF_LISTEN_ADDR: "0.0.0.0:8088"
+      WF_DB_PATH: /data/wealthfolio.db
+      WF_SECRET_KEY: "${WF_SECRET_KEY:?run scripts/demo_setup.sh first}"
+      WF_AUTH_PASSWORD_HASH: "${WF_AUTH_PASSWORD_HASH:?run scripts/demo_setup.sh first}"
+      WF_CORS_ALLOW_ORIGINS: "http://localhost:18088"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M
+    security_opt:
+      - no-new-privileges:true
+
+  demo-init:
+    # One-shot, same verified image and data volume as the companion, no ports: sets the demo
+    # credentials (only values still absent) and seeds the seven fabricated ETF positions.
+    # Waits for Wealthfolio to accept connections, books by search-before-create, and writes its
+    # completion marker only after verifying every activity; a missing demo activity afterwards
+    # makes it fail loudly instead of recreating anything (docs/DEMO.md).
+    image: ${COMPANION_IMAGE:?run scripts/demo_setup.sh first}
+    container_name: wealthfolio-companion-demo-init
+    entrypoint: ["wealthfolio-companion", "demo-init"]
+    environment:
+      COMPANION_DEMO: "1"
+    secrets:
+      - companion-key
+    volumes:
+      - companion-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - wealthfolio
+
+secrets:
+  companion-key:
+    file: ./companion.key
+
+volumes:
+  companion-data:
+  companion-tls:
+  wealthfolio-data:

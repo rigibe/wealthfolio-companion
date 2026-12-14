@@ -139,3 +139,16 @@ def test_the_compose_example_and_readme_use_no_mutable_companion_tag():
         assert not re.search(r"wealthfolio-companion:(latest|v?\d)", text)
         assert not re.search(r"wealthfolio-companion@sha256:[0-9a-f]{64}", text)  # no digest as a default either
     assert "pull-verified-image.sh" in readme
+
+
+def test_the_demo_compose_uses_only_the_verified_companion_image_and_a_pinned_wealthfolio():
+    # The demo (#37) reuses the same policy: Companion only by the ${COMPANION_IMAGE:?} digest the
+    # setup script verified (companion + demo-init), Wealthfolio pinned by version and digest,
+    # never latest - and every published port loopback only because its passwords are public.
+    compose = (ROOT / "deploy" / "demo" / "docker-compose.yml").read_text()
+    assert compose.count("${COMPANION_IMAGE:?") == 2
+    assert ":latest" not in compose
+    assert re.search(r"wealthfolio/wealthfolio:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", compose)
+    for port in ("18443:8443", "18090:8090", "18088:8088"):
+        assert f"127.0.0.1:{port}" in compose
+    assert not re.search(r'"(?:8443|8090|8088):', compose)

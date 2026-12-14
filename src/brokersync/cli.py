@@ -46,6 +46,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("rotate-key", help="re-encrypt everything for a new host key, read from stdin (deploy/setup.sh)")
     sub.add_parser("recover", help="finish or undo a re-encryption that was interrupted (also on every start)")
     sub.add_parser("security-status", help="what is protected how (the page Sicherheit)")
+    sub.add_parser("demo-init", help="demo only (COMPANION_DEMO=1, deploy/demo): preconfigure the demo "
+                                     "credentials and seed the fabricated ETF portfolio (#37)")
     sub.add_parser("backup", help="data/ as an encrypted archive to stdout: companion-cli backup > file.tar.gz")
     sub.add_parser("restore", help="data/ from such an archive on stdin, after checking it opens with this "
                                    "container's key; the web UI must be stopped")
@@ -62,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     setup_logging()
-    if args.cmd in ("serve", "container", "run", "migrate", "recover", "backup", "restore"):
+    if args.cmd in ("serve", "container", "run", "migrate", "recover", "backup", "restore", "demo-init"):
         from .security import recover
 
         done = recover(data_dir())
@@ -192,6 +194,18 @@ def _setup_code(args) -> int:
     return 0
 
 
+def _demo_init(args) -> int:
+    from .demo import DemoError, init_demo
+
+    try:
+        init_demo(data_dir())
+    except DemoError as e:
+        print(f"Demo not initialized: {e}", file=sys.stderr)
+        return 1
+    print("Demo initialized: demo credentials set, fabricated ETF portfolio seeded in Wealthfolio.")
+    return 0
+
+
 def _install_sc(args) -> int:
     from pathlib import Path
 
@@ -278,7 +292,8 @@ def _update_done(args) -> int:
 COMMANDS = {"serve": _serve, "run": _run, "reset-ui-password": _setup_code, "setup-code": _setup_code,
             "install-sc": _install_sc, "make-cert": _make_cert, "renew-cert": _renew_cert, "migrate": _migrate,
             "rotate-key": _rotate_key, "security-status": _security_status, "backup": _backup, "restore": _restore,
-            "update-due": _update_due, "update-done": _update_done, "container": _container}
+            "update-due": _update_due, "update-done": _update_done, "container": _container,
+            "demo-init": _demo_init}
 
 
 class JsonFormatter(logging.Formatter):
