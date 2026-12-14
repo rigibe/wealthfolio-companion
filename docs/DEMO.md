@@ -31,8 +31,9 @@ docker compose up -d
 docker compose logs demo-init      # one-shot seeding of the fabricated portfolio
 ```
 
-`demo_setup.sh` writes only into the demo folder: `companion.key` (generated once, kept if it
-already exists) and `.env` (mode 600) with a fresh Wealthfolio secret key, the hash of the demo
+`demo_setup.sh` writes only into the demo folder: `companion.key` (generated once at mode 600,
+kept if it already exists — a kept key is tightened to 600, never loosened; if it cannot be given
+to the container user it fails loudly instead) and `.env` (mode 600) with a fresh Wealthfolio secret key, the hash of the demo
 Wealthfolio password, and `COMPANION_IMAGE` — the cosign-verified digest of the latest released
 Companion version, or of `<version>` if you name one. Re-running it preserves your secret key.
 
@@ -114,9 +115,15 @@ You can also simply delete the whole checkout once the containers are down.
 - **Isolation.** The demo has its own Compose project, ports (18443/18090/18088), volumes, secret
   key and credentials. It never reads or writes a production installation's data.
 - **No production defaults.** `demo-init` runs only with `COMPANION_DEMO=1`, which exists only in
-  `deploy/demo/docker-compose.yml`; it sets a password only where none exists yet (a password you
-  chose inside the demo is preserved) and refuses a data folder whose Wealthfolio address is not
-  the demo's. The normal first-password setup code flow is unchanged outside the demo.
+  `deploy/demo/docker-compose.yml` (the one-shot `demo-init` service — the long-running Companion
+  needs no flag); it sets a password only where none exists yet and refuses a data folder whose
+  saved Wealthfolio address is not the demo's. Which passwords are preserved differs by app: a
+  **Companion UI** password you chose inside the demo is preserved. A **Wealthfolio** password you
+  changed inside Wealthfolio itself is *not* silently preserved or re-synced — Companion cannot
+  know a password that was changed behind its back: `demo-init` then fails with a message naming
+  the remedy (enter the new password in Companion's settings, or reset the demo), instead of
+  blocking every later start without saying why. The normal first-password setup code flow is
+  unchanged outside the demo.
 - **Hardening as production.** The Companion and demo-init containers run read-only with all
   capabilities dropped and `no-new-privileges`; the Companion image is the same cosign-verified
   digest as production, and Wealthfolio is pinned by version and digest (3.13.1; bumped
@@ -143,7 +150,9 @@ cd deploy/demo && docker compose pull && docker compose up -d
 ## Something does not start?
 
 `docker compose -p wealthfolio-companion-demo logs demo-init` shows seeding problems (a missing
-activity after you deleted one is the loud failure described above). Port clashes on
+activity after you deleted one is the loud failure described above). If it says Wealthfolio rejected
+the stored demo password, you changed the Wealthfolio password inside Wealthfolio: set the new one
+in Companion's settings (Wealthfolio password), or reset the demo as above. Port clashes on
 18443/18090/18088 mean another service uses them; change the host side of the mapping in
 `deploy/demo/docker-compose.yml` together with Wealthfolio's CORS origin
 (`http://localhost:<host-port>`).

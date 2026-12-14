@@ -4,6 +4,7 @@ recreating an activity the user removed after completion. All Wealthfolio traffi
 
 import json
 import re
+import shutil
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from brokersync import config as config_mod
 from brokersync import demo, meta_keys
+from brokersync.acquisition import Pass
 from brokersync.assets import valid_isin
 from brokersync.fund_snapshot import FundSnapshot
 from brokersync.lookthrough import Depot
@@ -79,14 +81,115 @@ def test_the_seven_isins_are_the_spec_ones_valid_and_mapped_to_issuers(tmp_path)
         assert fact.missing_reason and isin in fact.missing_reason
 
 
+# ── look-through at the demo seam (P1): seeded fund -> issuer -> acquisition label ───────────────
+
+def _seeded_fund(predicate, tmp_path):
+    """The demo fund its seeded name selects, with the issuer Companion's snapshot reads off that
+    name - the same detection the X-Ray page runs on the seeded position."""
+    fund = next(f for f in demo.FUNDS if predicate(f.name))
+    depot = Depot(positions=[{"id": fund.isin, "isin": fund.isin, "name": fund.name,
+                              "currency": "EUR", "value": D(100)}])
+    issuer = FundSnapshot(State(tmp_path), depot).facts(fund.isin).issuer
+    return fund, issuer
+
+
+def _ishares_pass(rows, isin):
+    """Fabricated iShares transport (the test_acquisition.py pattern): the library's holdings
+    component from (name, ticker, isin, weight) rows, plus its screener index answer."""
+    import httpx
+
+    def column(i):
+        return {"value": [row[i] for row in rows]}
+
+    def answer(request):
+        if "get-product-data" in request.url.path:
+            points = {"issueName": column(0), "holdingPercent": column(3), "isin": column(2),
+                      "ticker": column(1), "countryOfRisk": {"value": ["United States"] * len(rows)},
+                      "sectorName": {"value": ["Information Technology"] * len(rows)},
+                      "marketCurrencyCode": {"value": ["USD"] * len(rows)},
+                      "assetClass": {"value": ["Equity"] * len(rows)}, "asOfDate": {"value": "20261210"}}
+            node = points
+            for key in ("dataPointsByNameMap", "all", "containersByNameMap", "holdings", "componentsByNameMap"):
+                node = {key: node}
+            return httpx.Response(200, json=node)
+        return httpx.Response(200, json={"123456": {"isin": isin, "portfolioId": 123456,
+                                                    "fundName": "Example Swap"}})
+
+    return Pass(transport=httpx.MockTransport(answer))
+
+
+def test_the_seeded_ishares_swap_fund_is_labelled_swap(tmp_path):
+    # IE00BMTX1Y45 is seeded by name as the iShares swap ETF; a fabricated iShares list dominated
+    # by the swap index line must come back marked "swap" for exactly that ISIN.
+    fund, issuer = _seeded_fund(lambda name: "Swap" in name, tmp_path)
+    assert fund.isin == "IE00BMTX1Y45" and issuer == "iShares"
+    rows = [("S&P 500 TOTAL RETURN INDEX 500", "SPTR", None, 99.94418),
+            ("APPLE", "AAPL", "US0378331005", 4.378), ("APPLE", "AAPL", "US0378331005", -4.378),
+            ("MICROSOFT", "MSFT", "US5949181045", 2.0), ("MICROSOFT", "MSFT", "US5949181045", -2.0),
+            ("CASH USD", "USD", None, 0.05582)]
+    passed = _ishares_pass(rows, fund.isin)
+    try:
+        result = passed.fetch(fund.isin, by=issuer)
+    finally:
+        passed.close()
+    assert result.source == "iShares" and result.note == "swap"
+    assert result.constituents[0].key == "SPTR:"
+
+
+def _invesco_pass(pages):
+    """Fabricated Invesco transport (test_acquisition.py pattern): {kind: (status, rows)} by the
+    last path segment (index/fund); records which kinds were asked."""
+    import httpx
+
+    asked = []
+
+    def answer(request):
+        kind = request.url.path.rsplit("/", 1)[-1]
+        asked.append(kind)
+        status, rows = pages.get(kind, (404, None))
+        return httpx.Response(status, json={"holdings": rows or []})
+
+    return Pass(transport=httpx.MockTransport(answer)), asked
+
+
+def test_the_seeded_invesco_fund_prefers_its_index_list_and_marks_the_fallback(tmp_path):
+    # IE00B3YCGJ38 is seeded by name as the Invesco fund: its index list is the exposure (no note,
+    # fund list never asked); only when the index list is missing does the marked fund-list
+    # fallback ("fund_holdings") answer.
+    fund, issuer = _seeded_fund(lambda name: name.startswith("Invesco"), tmp_path)
+    assert fund.isin == "IE00B3YCGJ38" and issuer == "Invesco"
+    index_rows = [{"name": n, "isin": "", "weight": w}
+                  for n, w in (("Alpha", 40), ("Beta", 20), ("Gamma", 15), ("Delta", 10),
+                               ("Epsilon", 5), ("Zeta", 5))]
+    fund_rows = [{"name": n, "isin": "", "weight": w}
+                 for n, w in (("Basket A", 50), ("Basket B", 20), ("Basket C", 15), ("Basket D", 10),
+                              ("Basket E", 5))]
+
+    passed, asked = _invesco_pass({"index": (200, index_rows), "fund": (200, fund_rows)})
+    try:
+        preferred = passed.fetch(fund.isin, by=issuer)
+    finally:
+        passed.close()
+    assert asked == ["index"] and preferred.source == "Invesco" and preferred.note == ""
+    assert preferred.constituents[0].name == "Alpha"
+
+    passed, asked = _invesco_pass({"index": (404, None), "fund": (200, fund_rows)})
+    try:
+        fallback = passed.fetch(fund.isin, by=issuer)
+    finally:
+        passed.close()
+    assert asked == ["index", "fund"] and fallback.note == "fund_holdings"
+    assert fallback.constituents[0].name == "Basket A"
+
+
 def test_expected_payloads_are_25_stable_demo_activities():
-    payloads = demo.expected_payloads("cash-id", "depot-id")
+    payloads = demo.expected_payloads(Accounts(cash="cash-id", portfolio="depot-id"))
     assert len(payloads) == 25
     assert all("[SYNC demo:" in p["comment"] for p in payloads)
     cash_legs = [p for p in payloads if "asset" not in p]
     assert cash_legs and all(p["asset"]["symbol"] in SPEC_ISINS for p in payloads if "asset" in p)
     assert {p["activityType"] for p in payloads} >= {"DEPOSIT", "BUY", "DIVIDEND", "TRANSFER_IN", "TRANSFER_OUT"}
-    assert demo.expected_payloads("cash-id", "depot-id") == payloads  # stable ids and amounts
+    assert demo.expected_payloads(Accounts(cash="cash-id", portfolio="depot-id")) == payloads  # stable
 
 
 # ── fresh init ────────────────────────────────────────────────────────────────
@@ -118,20 +221,42 @@ def test_fresh_init_sets_credentials_and_seeds_seven_positions(tmp_path, wf):
     assert marker and json.loads(marker)["cash"] == accounts["Demo Cash"]["id"]
 
 
-def test_the_demo_ui_password_logs_in_through_the_normal_login(tmp_path, wf):
-    init(tmp_path, wf)
+def _logged_in_client(tmp_path, wf):
+    """The Companion UI as the running demo exposes it: TestClient on the fake Wealthfolio transport,
+    logged in through the normal /login with the demo UI password."""
     from brokersync.web.app import create_app
 
     app = create_app(tmp_path, wealthfolio=lambda url, pw: WealthfolioClient(url, pw, transport=wf.transport()),
                      run_in_thread=False)
     client = TestClient(app, base_url="http://sync.local:8090")
-    assert client.get("/", follow_redirects=False).headers["location"] == "/login"
     page = client.get("/login")
     token = re.search(r'name="csrf" value="([^"]+)"', page.text)
     data = {"password": demo.UI_PASSWORD, **({"csrf": token.group(1)} if token else {})}
     r = client.post("/login", data=data, follow_redirects=False)
     assert r.headers["location"] == "/"
+    return client
+
+
+def test_the_demo_ui_password_logs_in_through_the_normal_login(tmp_path, wf):
+    init(tmp_path, wf)
+    client = _logged_in_client(tmp_path, wf)
     assert client.get("/", follow_redirects=False).status_code == 200
+
+
+def test_the_broker_page_lists_the_demo_accounts_read_from_wealthfolio(tmp_path, wf):
+    # P2's seam, at unit level (demo_smoke.sh asserts the same page against the running stack):
+    # /brokers/<key> renders Wealthfolio's accounts via Companion's configured URL and stored
+    # password (wf_accounts). With the demo accounts seeded the options name them; a Wealthfolio
+    # password changed inside Wealthfolio (vault stale) leaves the list empty - the page proves
+    # reachability through the configured credentials, it does not fake it.
+    init(tmp_path, wf)
+    page = _logged_in_client(tmp_path, wf).get("/brokers/dkb")
+    assert page.status_code == 200
+    assert "Demo Cash" in page.text and "Demo Depot" in page.text
+
+    wf.password = "Changed-Inside-Wealthfolio-7"  # Companion's stored password no longer matches
+    stale = _logged_in_client(tmp_path, wf).get("/brokers/dkb")
+    assert "Demo Depot" not in stale.text
 
 
 # ── restart / interruption / user changes ─────────────────────────────────────
@@ -147,7 +272,7 @@ def test_an_interrupted_init_resumes_without_duplicates(tmp_path, wf):
     client = WealthfolioClient(demo.DEMO_URL, demo.WF_PASSWORD, transport=wf.transport())
     cash = client.create_account(demo.account_payloads()[0])
     depot = client.create_account(demo.account_payloads()[1])
-    planted = demo.expected_payloads(cash.id, depot.id)[:10]
+    planted = demo.expected_payloads(Accounts(cash=cash.id, portfolio=depot.id))[:10]
     for payload in planted:
         client.create_activity(payload)
     assert State(tmp_path).meta(meta_keys.DEMO()) is None  # interrupted: no marker yet
@@ -223,6 +348,65 @@ def test_init_waits_for_wealthfolio_to_accept_connections(tmp_path, wf):
     assert len(wf.activities) == 25
 
 
+def test_a_planted_leg_with_wrong_amount_blocks_the_completion_marker(tmp_path, wf):
+    # P3: same [SYNC demo:] reference, account, type and comment as the expected leg, but a wrong
+    # amount. Counts and (account, type, comment) keys still match - only the content differs - so
+    # verification must fail and no completion marker may be written.
+    client = WealthfolioClient(demo.DEMO_URL, demo.WF_PASSWORD, transport=wf.transport())
+    cash = client.create_account(demo.account_payloads()[0])
+    depot = client.create_account(demo.account_payloads()[1])
+    planted = demo.expected_payloads(Accounts(cash=cash.id, portfolio=depot.id))[:10]
+    for payload in planted:
+        client.create_activity(payload)
+    wrong_leg = dict(demo.expected_payloads(Accounts(cash=cash.id, portfolio=depot.id))[10], amount="999.99")
+    client.create_activity(wrong_leg)
+
+    with pytest.raises(demo.DemoError):
+        init(tmp_path, wf)
+    assert State(tmp_path).meta(meta_keys.DEMO()) is None  # no marker on a content mismatch
+
+
+def test_an_amount_altered_after_completion_fails_the_next_init(tmp_path, wf):
+    init(tmp_path, wf)
+    assert State(tmp_path).meta(meta_keys.DEMO())
+    tampered = next(a for a in wf.activities if a["activityType"] == "BUY")
+    tampered["amount"] = "1.00"  # same ref/account/type/comment, wrong content
+
+    with pytest.raises(demo.DemoError, match="altered|missing or altered"):
+        init(tmp_path, wf)
+
+
+def test_a_wealthfolio_password_changed_in_wealthfolio_is_named_with_the_remedy(tmp_path, wf):
+    # P4: the user changed the Wealthfolio password inside Wealthfolio; the vault still holds the
+    # demo one. demo-init must say so and name the fix instead of a bare auth failure.
+    init(tmp_path, wf)
+    created = len(wf.created)
+    wf.password = "Changed-Inside-Wealthfolio-7"
+
+    with pytest.raises(demo.DemoError, match=r"changed inside Wealthfolio") as exc:
+        init(tmp_path, wf)
+    message = str(exc.value)
+    assert "Companion settings" in message and "reset" in message
+    assert len(wf.created) == created  # nothing booked against the stale password
+
+
+def test_a_saved_production_default_url_is_refused_before_any_write(tmp_path, wf):
+    # P5(i): http://localhost:8080 is the production default, not "unset" - a data folder whose
+    # saved config carries it is a foreign (production-shaped) config and must be refused.
+    config_mod.save(tmp_path, config_mod.Config())  # wealthfolio_url == http://localhost:8080
+    calls: list = []
+    with pytest.raises(demo.DemoError, match="not the demo address"):
+        demo.init_demo(tmp_path, make_wf=make_wf(wf, calls), environ={"COMPANION_DEMO": "1"})
+    assert calls == [] and wf.created == [] and wf.created_accounts == []
+
+
+def test_the_demo_url_with_a_trailing_slash_is_accepted(tmp_path, wf):
+    config_mod.save(tmp_path, config_mod.Config(wealthfolio_url=demo.DEMO_URL + "/"))
+    init(tmp_path, wf)
+    assert len(wf.activities) == 25
+    assert config_mod.load(tmp_path).wealthfolio_url == demo.DEMO_URL
+
+
 def test_create_account_posts_and_reads_back(wf):
     client = WealthfolioClient(demo.DEMO_URL, demo.WF_PASSWORD, transport=wf.transport())
     account = client.create_account({"name": "Probe", "accountType": "CASH", "currency": "EUR",
@@ -244,10 +428,71 @@ def test_the_demo_compose_is_localhost_only_and_pinned():
     assert "latest" not in text
     assert text.count("${COMPANION_IMAGE:?") == 2  # companion and demo-init, never a default
     assert re.search(r"wealthfolio/wealthfolio:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", text)
-    assert text.count('COMPANION_DEMO: "1"') == 2
+    # P5(iii): only demo-init reads COMPANION_DEMO (grep: demo.py/cli help) - the long-running
+    # companion service does not carry the flag.
+    assert text.count('COMPANION_DEMO: "1"') == 1
     assert (ROOT / "scripts" / "demo_setup.sh").exists()
     assert (ROOT / "scripts" / "demo_smoke.sh").exists()
     assert demo.WF_PASSWORD in (ROOT / "scripts" / "demo_setup.sh").read_text()
+    assert "chmod 644" not in (ROOT / "scripts" / "demo_setup.sh").read_text()  # S1: never loosen a key
+
+
+def _run_demo_setup(demo_dir, extra_env):
+    import os
+    import subprocess
+
+    env = {**os.environ, **extra_env}
+    return subprocess.run(["bash", str(ROOT / "scripts" / "demo_setup.sh"), str(demo_dir)],
+                          capture_output=True, text=True, env=env, timeout=60, check=False)
+
+
+_NEEDS_SHELL = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("openssl") is None,
+    reason="demo_setup.sh needs bash and openssl")
+
+
+@_NEEDS_SHELL
+def test_demo_setup_refuses_a_mutable_companion_image(tmp_path):
+    # P5(ii): a COMPANION_IMAGE from the environment must be digest-pinned (@sha256:); a mutable
+    # tag is refused before anything is written to .env.
+    demo_dir = tmp_path / "demo"
+    demo_dir.mkdir()
+    key = demo_dir / "companion.key"
+    key.write_text("preexisting-key-material-0123456789ab\n")
+    key.chmod(0o600)
+
+    result = _run_demo_setup(demo_dir, {"COMPANION_IMAGE": "companion:ci"})
+    assert result.returncode != 0
+    assert "@sha256:" in result.stderr
+    assert "COMPANION_IMAGE=" not in (demo_dir / ".env").read_text()
+
+
+@_NEEDS_SHELL
+def test_demo_setup_tightens_a_preexisting_key_to_600(tmp_path):
+    # S1: a kept companion.key is tightened to 600 (never loosened, never replaced).
+    demo_dir = tmp_path / "demo"
+    demo_dir.mkdir()
+    key = demo_dir / "companion.key"
+    content = "preexisting-key-material-0123456789ab\n"
+    key.write_text(content)
+    key.chmod(0o644)
+
+    _run_demo_setup(demo_dir, {"COMPANION_IMAGE": "companion:ci"})  # dies later, at the image check
+    assert key.read_text() == content
+    assert key.stat().st_mode & 0o777 == 0o600
+
+
+@_NEEDS_SHELL
+def test_demo_setup_creates_the_key_at_600_from_the_start(tmp_path):
+    # S1: a fresh companion.key is created 600 (umask subshell) and a failed chown must not
+    # loosen it - the run then fails loudly with the key still at 600.
+    demo_dir = tmp_path / "demo"
+    demo_dir.mkdir()
+
+    _run_demo_setup(demo_dir, {"COMPANION_IMAGE": "companion:ci"})
+    key = demo_dir / "companion.key"
+    assert key.exists()
+    assert key.stat().st_mode & 0o777 == 0o600
 
 
 def test_no_live_network_is_used():

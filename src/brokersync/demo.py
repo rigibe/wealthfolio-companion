@@ -8,7 +8,9 @@ under the broker key ``demo`` (stable ``[SYNC demo:<id>]`` references, Wealthfol
 fingerprint plus a search before every create).
 
 Restart-safe: seeding finishes what an interrupted init left behind and writes the completion marker
-(``meta_keys.DEMO``) only after every expected activity is verified present. With the marker present
+(``meta_keys.DEMO``) only after every expected activity is verified present with its expected content
+(per ``[SYNC demo:]`` reference: account, type, date, asset symbol, quantity, prices, amount, fee/tax,
+currency, comment). With the marker present
 a missing activity is never recreated - deleting one may be the user's decision; init then exits
 non-zero and names the demo-only reset. Nothing here configures a broker, and production first-password
 setup is untouched: without the flag this module refuses to run at all.
@@ -25,7 +27,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from . import config as config_mod
@@ -34,7 +36,7 @@ from .mapping import Accounts
 from .model import Kind, Transaction
 from .state import State, now
 from .vault import Vault, hash_password
-from .wealthfolio import DuplicateActivity, WealthfolioClient, WealthfolioError, connect
+from .wealthfolio import AuthFailed, WealthfolioClient, WealthfolioError, connect
 
 BROKER = "demo"
 ENV_FLAG = "COMPANION_DEMO"
@@ -112,9 +114,8 @@ def transactions() -> list[Transaction]:
     return [deposit, *buys, dividend]
 
 
-def expected_payloads(cash_id: str, portfolio_id: str) -> list[dict]:
+def expected_payloads(accounts: Accounts) -> list[dict]:
     """Every activity the demo books, in booking order (25: 1 deposit, 7 buys x 3 legs, 1 dividend x 3)."""
-    accounts = Accounts(cash=cash_id, portfolio=portfolio_id)
     payloads: list[dict] = []
     for tx in transactions():
         payloads.extend(mapping.to_activities(tx, BROKER, accounts))
@@ -126,51 +127,85 @@ def _ref_of(comment: str | None) -> str | None:
     return match.group(1) if match else None
 
 
-def _expected_counts(payloads: list[dict]) -> Counter:
+def _ref_counts(items: list[dict]) -> Counter:
+    """How many legs per ``[SYNC demo:<tx id>]`` reference - shared by expected payloads and found
+    activities, which carry the same comment shape."""
     counts: Counter = Counter()
-    for payload in payloads:
-        ref = _ref_of(payload.get("comment"))
+    for item in items:
+        ref = _ref_of(item.get("comment"))
         if ref:
             counts[ref] += 1
     return counts
 
 
-def _found_counts(activities: list[dict]) -> Counter:
-    counts: Counter = Counter()
-    for activity in activities:
-        ref = _ref_of(activity.get("comment"))
-        if ref:
-            counts[ref] += 1
-    return counts
-
-
-def _search(wf, cash_id: str, portfolio_id: str) -> list[dict]:
+def _search(wf, accounts: Accounts) -> list[dict]:
     days = [tx.datetime.date() for tx in transactions()]
-    return wf.search_activities([cash_id, portfolio_id], min(days) - timedelta(days=1),
+    return wf.search_activities(accounts.ids, min(days) - timedelta(days=1),
                                 max(days) + timedelta(days=1))
 
 
-def _key(payload: dict) -> tuple:
-    return (payload.get("accountId"), payload.get("activityType"), payload.get("comment"))
+def _dec(value) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None
 
 
-def _present_keys(activities: list[dict]) -> set[tuple]:
-    return {(a.get("accountId"), a.get("activityType"), a.get("comment")) for a in activities}
+def _moment(value) -> str:
+    """An activity timestamp at second precision, timezone-normalised: Wealthfolio answers
+    ``...T10:15:00Z`` where the payload sent ``...T10:15:00.000Z`` - the same moment."""
+    raw = str(value or "")
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return raw[:19]
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed.replace(microsecond=0).isoformat()
+
+
+def _expected_content(payload: dict) -> tuple:
+    """One expected leg as found activities carry it (see ``_found_content``)."""
+    return (payload.get("accountId"), payload.get("activityType"), payload.get("comment"),
+            _moment(payload.get("activityDate")), (payload.get("asset") or {}).get("symbol") or "",
+            _dec(payload.get("quantity")), _dec(payload.get("unitPrice")), _dec(payload.get("amount")),
+            _dec(payload.get("fee")), _dec(payload.get("tax")), payload.get("currency") or "")
+
+
+def _found_content(activity: dict) -> tuple:
+    """One searched activity in the same shape: ``date`` for ``activityDate``, ``assetSymbol``
+    (else ``assetId``) for ``asset.symbol`` - the fields search results reliably carry."""
+    return (activity.get("accountId"), activity.get("activityType"), activity.get("comment"),
+            _moment(activity.get("date") or activity.get("activityDate")),
+            activity.get("assetSymbol") or activity.get("assetId") or "",
+            _dec(activity.get("quantity")), _dec(activity.get("unitPrice")), _dec(activity.get("amount")),
+            _dec(activity.get("fee")), _dec(activity.get("tax")), activity.get("currency") or "")
 
 
 def _verify(payloads: list[dict], activities: list[dict]) -> list[str]:
-    """Transaction ids whose demo activities are not exactly the expected legs."""
-    expected, found = _expected_counts(payloads), _found_counts(activities)
-    present = _present_keys(activities)
-    wrong = [tx_id for tx_id, n in expected.items() if found.get(tx_id, 0) != n]
-    wrong += [tx_id for tx_id in found if tx_id not in expected]
-    wrong += [ref for p in payloads if _key(p) not in present and (ref := _ref_of(p.get("comment")))]
-    return sorted(set(wrong))
+    """Transaction ids whose demo activities are not exactly the expected legs with expected content:
+    leg counts per reference and the content multiset must both match, so a same-reference leg with a
+    wrong amount (or date, asset, quantity...) fails verification instead of passing on its key."""
+    expected, found = _ref_counts(payloads), _ref_counts(activities)
+    wrong = {tx_id for tx_id, n in expected.items() if found.get(tx_id, 0) != n}
+    wrong |= {tx_id for tx_id in found if tx_id not in expected}
+    expected_content = Counter(_expected_content(p) for p in payloads)
+    found_content = Counter(_found_content(a) for a in activities if _ref_of(a.get("comment")))
+    for content, n in expected_content.items():
+        if found_content.get(content, 0) < n:
+            wrong.add(_ref_of(content[2]) or "")
+    for content, n in found_content.items():
+        if n > expected_content.get(content, 0):
+            wrong.add(_ref_of(content[2]) or "")
+    return sorted(wrong)
 
 
 def _ensure_credentials(directory: Path, url: str) -> str:
     """UI hash and Wealthfolio password only if absent (a user's own choice wins), the demo address
-    only if unset-or-default. Returns the Wealthfolio password to connect with."""
+    unless the configured one already is exactly it (a trailing slash is normalised away here).
+    Returns the Wealthfolio password to connect with."""
     vault = Vault(directory)
 
     def change(d: dict) -> None:
@@ -181,7 +216,7 @@ def _ensure_credentials(directory: Path, url: str) -> str:
             d["wealthfolio_password"] = WF_PASSWORD
 
     vault.update(change)
-    if url != DEMO_URL:
+    if (url or "") != DEMO_URL:
         def set_url(cfg: config_mod.Config) -> None:
             cfg.wealthfolio_url, cfg.wealthfolio_fingerprint = DEMO_URL, ""
 
@@ -189,7 +224,7 @@ def _ensure_credentials(directory: Path, url: str) -> str:
     return vault.load().get("wealthfolio_password") or WF_PASSWORD
 
 
-def _resolve_accounts(wf, payloads: list[dict]) -> tuple[str, str]:
+def _resolve_accounts(wf, payloads: list[dict]) -> Accounts:
     """The demo cash/portfolio ids: an existing account of the exact demo name/type/currency wins,
     a missing one is created; a demo-named account of another shape is refused, never duplicated."""
     accounts = wf.list_accounts()
@@ -203,29 +238,30 @@ def _resolve_accounts(wf, payloads: list[dict]) -> tuple[str, str]:
             raise DemoError(f"an account named {spec['name']!r} exists but is not a EUR "
                             f"{spec['accountType']} account; demo-init creates nothing")
         ids.append(named[0].id if named else wf.create_account(spec).id)
-    return ids[0], ids[1]
+    return Accounts(cash=ids[0], portfolio=ids[1])
 
 
-def _seed(wf, payloads: list[dict], cash_id: str, portfolio_id: str) -> None:
-    present = _present_keys(_search(wf, cash_id, portfolio_id))
+def _seed(wf, payloads: list[dict], accounts: Accounts) -> None:
+    """Book every expected leg not already present with its expected content; a same-reference leg
+    with wrong content does not count as present (verification afterwards fails loudly on it)."""
+    present: Counter = Counter(_found_content(a) for a in _search(wf, accounts))
     for payload in payloads:
-        if _key(payload) in present:
+        content = _expected_content(payload)
+        if present[content] > 0:
+            present[content] -= 1
             continue
-        result = wf.create_activity(payload)
-        if isinstance(result, DuplicateActivity):
-            present.add(_key(payload))
-            continue
-        present.add(_key(payload))
+        wf.create_activity(payload)  # DuplicateActivity also means: the fingerprint is Wealthfolio's
+        present[content] += 1
 
 
 def _verify_marked(wf, marker: dict) -> None:
-    cash_id, portfolio_id = str(marker.get("cash") or ""), str(marker.get("portfolio") or "")
+    accounts = Accounts(cash=str(marker.get("cash") or ""), portfolio=str(marker.get("portfolio") or ""))
     known = {a.id for a in wf.list_accounts()}
-    missing_accounts = [i for i in (cash_id, portfolio_id) if i not in known]
-    if missing_accounts:
+    missing_accounts = [i for i in accounts.ids if i not in known]
+    if not accounts.cash or not accounts.portfolio or missing_accounts:
         raise DemoError("a demo account from the completed demo no longer exists in Wealthfolio; "
                         f"{RESET_HINT}")
-    wrong = _verify(expected_payloads(cash_id, portfolio_id), _search(wf, cash_id, portfolio_id))
+    wrong = _verify(expected_payloads(accounts), _search(wf, accounts))
     if wrong:
         raise DemoError("demo activities are missing or altered since the demo was completed "
                         f"({', '.join(wrong)}); {RESET_HINT}")
@@ -244,10 +280,6 @@ def _wait_ready(wf, attempts: int = 60, delay: float = 2.0) -> None:
             time.sleep(delay)
 
 
-def _default_make(url: str, password: str | None):
-    return WealthfolioClient(url, password)
-
-
 def init_demo(directory: Path | str, *, make_wf: Callable | None = None,
               environ: Mapping[str, str] | None = None, ready_attempts: int = 60,
               ready_delay: float = 2.0) -> None:
@@ -258,34 +290,40 @@ def init_demo(directory: Path | str, *, make_wf: Callable | None = None,
         raise DemoError(f"demo-init refuses to run without {ENV_FLAG}=1: it exists only in the demo "
                         "Compose file (deploy/demo), never in a production installation")
     d = Path(directory)
+    # "Unset" Wealthfolio address means: no config was ever saved here. security.migrate creates one
+    # for a new install - carrying the production default - so that case (and only it) is told apart
+    # from a saved config pointing at the production default, which is a foreign address to refuse.
+    config_existed = (d / "config.enc").exists() or (d / "config.json").exists()
     try:
         security.migrate(d)
         cfg = config_mod.load(d)
-        url = (cfg.wealthfolio_url or "").rstrip("/")
-        if url not in ("", DEMO_URL, config_mod.Config().wealthfolio_url):
+        configured_url = cfg.wealthfolio_url or ""
+        url = configured_url.rstrip("/")
+        fresh_default = not config_existed and url == config_mod.Config().wealthfolio_url
+        if url not in ("", DEMO_URL) and not fresh_default:
             raise DemoError(f"the configured Wealthfolio address {url!r} is not the demo address "
                             f"({DEMO_URL}); demo-init refuses before writing anything to Wealthfolio - "
                             f"{RESET_HINT}")
         state = State(d)
         try:
             marker_raw = state.meta(meta_keys.DEMO())
-            password = _ensure_credentials(d, url)
-            wf = connect(make_wf or _default_make, DEMO_URL, password)
+            password = _ensure_credentials(d, configured_url)
+            wf = connect(make_wf or WealthfolioClient, DEMO_URL, password)
             with closing(wf):
                 _wait_ready(wf, ready_attempts, ready_delay)
                 if marker_raw:
                     _verify_marked(wf, json.loads(marker_raw))
                     return
-                cash_id, portfolio_id = _resolve_accounts(wf, account_payloads())
-                payloads = expected_payloads(cash_id, portfolio_id)
-                _seed(wf, payloads, cash_id, portfolio_id)
-                wrong = _verify(payloads, _search(wf, cash_id, portfolio_id))
+                accounts = _resolve_accounts(wf, account_payloads())
+                payloads = expected_payloads(accounts)
+                _seed(wf, payloads, accounts)
+                wrong = _verify(payloads, _search(wf, accounts))
                 if wrong:
                     raise DemoError("the demo portfolio could not be verified after seeding "
                                     f"({', '.join(wrong)}); no completion marker was written - "
                                     "rerunning demo-init resumes the seeding")
                 state.set_meta(meta_keys.DEMO(), json.dumps(
-                    {"cash": cash_id, "portfolio": portfolio_id, "activities": len(payloads),
+                    {"cash": accounts.cash, "portfolio": accounts.portfolio, "activities": len(payloads),
                      "at": now()}))
         finally:
             state.close()
@@ -294,5 +332,12 @@ def init_demo(directory: Path | str, *, make_wf: Callable | None = None,
     except crypto.Locked as e:
         raise DemoError(f"the demo data is locked ({e}); demo-init needs it unlocked - "
                         "the demo has no master passphrase, start it fresh") from e
+    except AuthFailed as e:
+        raise DemoError(
+            "Wealthfolio rejected the stored demo password: the Wealthfolio password was changed "
+            "inside Wealthfolio, so it differs from the one Companion has stored. Nothing was seeded "
+            "by this run. Fix it in the Companion settings (the Wealthfolio password) to match the "
+            "password now set in Wealthfolio, or reset the demo "
+            "(docker compose -p wealthfolio-companion-demo down -v)") from e
     except (WealthfolioError, ValueError) as e:
         raise DemoError(f"demo-init failed: {e}") from e
