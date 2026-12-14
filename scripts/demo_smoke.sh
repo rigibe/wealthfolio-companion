@@ -105,7 +105,7 @@ check_port wealthfolio 8088
 
 check_demo() {  # $1: WF token; prints "<activities> <positions>"
   TOKEN="$1" EXPECTED_ISINS="$EXPECTED_ISINS" SMOKE_HOST="$SMOKE_HOST" python3 - <<'PY'
-import json, os, urllib.request
+import json, os, time, urllib.error, urllib.request
 
 base = f"http://{os.environ.get('SMOKE_HOST', '127.0.0.1')}:18088/api/v1"
 token = os.environ["TOKEN"]
@@ -118,6 +118,20 @@ def call(method, path, body=None):
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.load(r)
 
+def depot_holdings(depot_id):
+    # Wealthfolio 3.13.1 calculates holdings in the background after activities are booked
+    # (asset enrichment first, then the portfolio job): until then GET /holdings answers
+    # 503 HOLDINGS_PENDING ("Holdings are updating. Try again in a moment.") - the same
+    # background recalculation Companion's _check_holdings waits out with recalc_wait.
+    # Only that 503 is retried (90 x 2 s, like wait_for); every other error fails at once.
+    for attempt in range(90):
+        try:
+            return call("GET", f"/holdings?accountId={depot_id}")
+        except urllib.error.HTTPError as e:
+            if e.code != 503 or attempt == 89:
+                raise
+            time.sleep(2)
+
 accounts = {a["name"]: a for a in call("GET", "/accounts")}
 assert accounts["Demo Cash"]["accountType"] == "CASH", accounts
 depot = accounts["Demo Depot"]
@@ -127,7 +141,7 @@ search = call("POST", "/activities/search", {
     "dateFrom": "2024-01-01", "dateTo": "2024-12-31", "sort": {"id": "date", "desc": False}})
 activities = search["data"]
 assert all("[SYNC demo:" in a.get("comment", "") for a in activities), "foreign activity in the demo"
-holdings = call("GET", f"/holdings?accountId={depot['id']}")
+holdings = depot_holdings(depot['id'])
 isins = {h["instrument"]["symbol"] for h in holdings if h["holdingType"] == "security"}
 expected = set(os.environ["EXPECTED_ISINS"].split(","))  # the seven ISINs from demo.py (see above)
 assert isins == expected, f"positions {sorted(isins)} != the seven demo ISINs"
