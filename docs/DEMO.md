@@ -83,7 +83,9 @@ Demo data lives in the demo project's own volumes
 with `docker volume ls`). Restarting or recreating the containers keeps everything.
 
 Every `docker compose up` first runs the one-shot `demo-init` service. It verifies that all demo
-activities are present and creates nothing on a healthy demo. If a start was interrupted while
+activities are present and creates nothing on a healthy demo. First seeding also sets Wealthfolio's
+base currency to EUR (a fresh Wealthfolio has none, and without one it cannot calculate holdings);
+a completed demo's base currency is left alone. If a start was interrupted while
 seeding, the next start simply finishes the seeding — nothing is duplicated. If you delete a demo
 activity (or its account) in Wealthfolio after the demo completed, `demo-init` fails loudly and
 recreates **nothing**: a deletion may be your decision. To start over, reset the demo as below.

@@ -291,6 +291,14 @@ class WealthfolioClient:
         body = r.json()
         return body if isinstance(body, dict) else None
 
+    def update_settings(self, fields: dict) -> dict:
+        """``PUT /settings`` with only the given fields (every field is optional upstream, so an
+        absent one keeps its value); answers with the full settings as ``GET /settings`` does."""
+        r = self._request("PUT", "/settings", json=fields)
+        if r.status_code >= 400:
+            raise WealthfolioError(f"Wealthfolio rejected the settings update: {_detail(r)}")
+        return r.json()
+
     def set_spending_accounts(self, account_ids: list[str], enable: bool = True) -> None:
         """Tracks exactly these accounts; ``enable`` also turns the tracker on (else its switch is left as the user
         has it). Wealthfolio categorizes new ones itself."""

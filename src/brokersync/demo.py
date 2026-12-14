@@ -5,7 +5,10 @@ preconfigures Companion with the documented public demo passwords through the ex
 vault/config paths - a UI password hash already present is never overwritten - and seeds a fabricated
 portfolio of seven ETFs into Wealthfolio through its REST API, booked by ``mapping.to_activities``
 under the broker key ``demo`` (stable ``[SYNC demo:<id>]`` references, Wealthfolio's own duplicate
-fingerprint plus a search before every create).
+fingerprint plus a search before every create). First seeding also sets Wealthfolio's base currency
+to EUR: a fresh Wealthfolio has none, and without one every portfolio recalculation fails
+("base currency is empty"), so holdings stay pending for ever. A completed demo's base currency is
+never touched again - it may be the user's later choice.
 
 Restart-safe: seeding finishes what an interrupted init left behind and writes the completion marker
 (``meta_keys.DEMO``) only after every expected activity is verified present with its expected content
@@ -241,6 +244,16 @@ def _resolve_accounts(wf, payloads: list[dict]) -> Accounts:
     return Accounts(cash=ids[0], portfolio=ids[1])
 
 
+def _ensure_base_currency(wf) -> None:
+    """Wealthfolio's base currency is EUR while seeding: a fresh Wealthfolio has none (``""`` until
+    the user picks one in onboarding), and its portfolio recalculation refuses to run without one -
+    "base currency is empty" - so no snapshot is ever calculated and ``GET /holdings`` stays at
+    503 HOLDINGS_PENDING. Only a different value is replaced; EUR already set updates nothing."""
+    settings = wf.settings()
+    if settings is not None and settings.get("baseCurrency") != "EUR":
+        wf.update_settings({"baseCurrency": "EUR"})
+
+
 def _seed(wf, payloads: list[dict], accounts: Accounts) -> None:
     """Book every expected leg not already present with its expected content; a same-reference leg
     with wrong content does not count as present (verification afterwards fails loudly on it)."""
@@ -315,6 +328,7 @@ def init_demo(directory: Path | str, *, make_wf: Callable | None = None,
                     _verify_marked(wf, json.loads(marker_raw))
                     return
                 accounts = _resolve_accounts(wf, account_payloads())
+                _ensure_base_currency(wf)  # before booking, so Wealthfolio's recalculation can run
                 payloads = expected_payloads(accounts)
                 _seed(wf, payloads, accounts)
                 wrong = _verify(payloads, _search(wf, accounts))

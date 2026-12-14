@@ -268,6 +268,31 @@ def test_a_second_init_creates_nothing(tmp_path, wf):
     assert len(wf.created) == created and len(wf.activities) == 25 and len(wf.accounts) == accounts
 
 
+def test_seeding_sets_the_base_currency_once_and_a_completed_demo_keeps_the_users_choice(tmp_path, wf):
+    # A fresh Wealthfolio has baseCurrency "" and refuses every portfolio recalculation without one
+    # ("base currency is empty"), leaving GET /holdings at 503 HOLDINGS_PENDING for ever - so first
+    # seeding sets EUR (the demo currency), and only then. A completed demo is never touched again:
+    # a base currency the user chose there afterwards stays theirs.
+    wf.settings["baseCurrency"] = ""
+    init(tmp_path, wf)
+    assert wf.settings["baseCurrency"] == "EUR"
+    assert wf.settings_updates == [{"baseCurrency": "EUR"}]
+
+    init(tmp_path, wf)  # marker present: verifies only, updates nothing
+    assert wf.settings_updates == [{"baseCurrency": "EUR"}]
+
+    wf.settings["baseCurrency"] = "USD"
+    init(tmp_path, wf)
+    assert wf.settings["baseCurrency"] == "USD" and wf.settings_updates == [{"baseCurrency": "EUR"}]
+
+
+def test_seeding_with_the_base_currency_already_eur_updates_nothing(tmp_path, wf):
+    wf.settings["baseCurrency"] = "EUR"
+    init(tmp_path, wf)
+    assert len(wf.activities) == 25
+    assert wf.settings_updates == []
+
+
 def test_an_interrupted_init_resumes_without_duplicates(tmp_path, wf):
     client = WealthfolioClient(demo.DEMO_URL, demo.WF_PASSWORD, transport=wf.transport())
     cash = client.create_account(demo.account_payloads()[0])
