@@ -19,6 +19,7 @@ Fetches your transactions from your brokers and banks automatically and books th
   - [Proxmox VE (LXC)](#proxmox-ve-lxc)
   - [Verified image (Docker, Podman, Unraid)](#verified-image-docker-podman-unraid)
   - [Docker Compose](#docker-compose)
+  - [Demo](#demo)
   - [Docker run](#docker-run)
   - [Podman](#podman)
   - [Unraid](#unraid)
@@ -209,6 +210,17 @@ Every release's image is signed with [cosign](https://github.com/sigstore/cosign
 6. Open `https://<this computer's IP address>:8443` and go on with [First setup](#first-setup). In the UI, Wealthfolio's address is `http://wealthfolio:8088` when it runs from the same Compose file, else its own address.
 
 To have the computer's name in the UI's certificate as well, uncomment `COMPANION_CERT_NAMES` in the Compose file and put in that name (several separated by commas). `COMPANION_RUN_AT` moves the daily fetch (German time, plus up to 45 minutes; default 06:00).
+
+### Demo
+
+An isolated local demo starts Wealthfolio and Companion together with documented demo passwords and seven fabricated ETF positions — no broker, no first-password setup, no contact with a production installation. From a checkout:
+
+```bash
+./scripts/demo_setup.sh
+cd deploy/demo && docker compose up -d
+```
+
+Companion is at `https://127.0.0.1:18443` (password `Companion-Demo-18443!`), Wealthfolio at `http://localhost:18088` (password `Wealthfolio-Demo-18088!`). Both are public demo passwords on loopback-only ports — never expose them. Stop with `docker compose down`; removing only the demo's data is a separate explicit step. Details, the seeded ETFs and the security notes: [Demo: try Companion with seven sample ETFs](docs/DEMO.md).
 
 ### Docker run
 

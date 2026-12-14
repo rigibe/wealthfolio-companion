@@ -13,6 +13,7 @@ custom logos (``logos = None``: a Wealthfolio before 3.8.0).
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import re
 import uuid
@@ -33,6 +34,8 @@ ACCOUNTS = [
 class FakeWealthfolio:
     def __init__(self, password: str | None = PASSWORD):
         self.password = password
+        self.accounts: list[dict] = copy.deepcopy(ACCOUNTS)
+        self.created_accounts: list[dict] = []  # payloads as received
         self.activities: list[dict] = []
         self.created: list[dict] = []  # payloads as received
         self.deleted: list[str] = []
@@ -59,8 +62,10 @@ class FakeWealthfolio:
         self.storage: dict[tuple[str, str], str] | None = {}
         self.storage_fail: set[str] = set()
         self.storage_log: list[tuple[str, str]] = []
-        # GET /settings (Wealthfolio's app settings, camelCase); None: answers 404
+        # GET /settings (Wealthfolio's app settings, camelCase); None: answers 404. PUT /settings
+        # merges the given fields (every field optional upstream) and records each payload.
         self.settings: dict | None = {"themeId": "classic", "theme": "light", "font": "font-mono", "language": "en"}
+        self.settings_updates: list[dict] = []
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -114,7 +119,19 @@ class FakeWealthfolio:
             if request.headers.get("authorization") != f"Bearer {TOKEN}":
                 return httpx.Response(401, json={"code": 401, "message": "Unauthorized"})
         if path == "/api/v1/accounts" and request.method == "GET":
-            return httpx.Response(200, json=ACCOUNTS)
+            return httpx.Response(200, json=self.accounts)
+        if path == "/api/v1/accounts" and request.method == "POST":
+            # Wealthfolio 3.13.1 (apps/server/src/api/accounts.rs + models.rs NewAccount): name,
+            # accountType, currency, isDefault and isActive are required; the id is server-assigned.
+            p = json.loads(request.content)
+            self.created_accounts.append(p)
+            if not all(k in p for k in ("name", "accountType", "currency", "isDefault", "isActive")):
+                return httpx.Response(400, json={"code": 400, "message": "Invalid data: missing account field"})
+            account = {"id": p.get("id") or str(uuid.uuid4()), "name": p["name"], "currency": p["currency"],
+                       "accountType": p["accountType"], "isActive": p["isActive"],
+                       "isDefault": p["isDefault"], "trackingMode": p.get("trackingMode", "NOT_SET")}
+            self.accounts.append(account)
+            return httpx.Response(200, json=account)
         if path == "/api/v1/activities" and request.method == "POST":
             p = json.loads(request.content)
             self.created.append(p)
@@ -226,6 +243,13 @@ class FakeWealthfolio:
                                              "categories": self.categories.get(taxonomy_id, [])})
         if path == "/api/v1/settings" and request.method == "GET":
             return httpx.Response(200, json=self.settings) if self.settings is not None else httpx.Response(404)
+        if path == "/api/v1/settings" and request.method == "PUT":
+            if self.settings is None:
+                return httpx.Response(404)
+            payload = json.loads(request.content)
+            self.settings_updates.append(payload)
+            self.settings.update(payload)
+            return httpx.Response(200, json=self.settings)
         if self.spending is not None and path == "/api/v1/spending/settings":
             if request.method == "PUT":
                 self.spending.update(json.loads(request.content))

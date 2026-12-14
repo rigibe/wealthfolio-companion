@@ -40,17 +40,9 @@ Before changing an area, read **every applicable** reference below; they contain
 
 ## Checks
 
-Use the [devcontainer](.devcontainer/README.md) for checks when available; it has the locked dependencies described in `requirements.txt` and `requirements-dev.txt`. Run the relevant tests and, for code changes, these project gates:
+Use the [devcontainer](.devcontainer/README.md) for checks when available; it has the locked dependencies described in `requirements.txt` and `requirements-dev.txt`. For code changes run `./scripts/check.sh` — it mirrors CI's gates (`ruff check src tests`, `mypy src`, the coverage form of `pytest -q` with `--cov-fail-under=90`, and `shellcheck scripts/*.sh` when installed), so a coverage drop fails locally too. Run the relevant tests during iteration as needed. For shell files outside `scripts/`, run `shellcheck` on them (CI's scripts job covers `ct/`, `install/` and `deploy/` too). See [deployment](docs/agent-reference/deployment.md) for CI, release and versioning requirements.
 
-```bash
-pytest -q
-ruff check src tests
-mypy src
-```
-
-CI (`.github/workflows/ci.yml`) runs the same gates plus coverage (`pytest --cov-fail-under=90`) and the perf test, so a coverage drop passes locally and fails only there. Before opening a PR, run the coverage form once — `pytest -q --cov=brokersync --cov-report=term:skip-covered --cov-fail-under=90` — as the PR-bound gate, not on every iteration.
-
-For shell changes run `shellcheck` on the affected scripts; for container changes run `scripts/docker_smoke.sh`. See [deployment](docs/agent-reference/deployment.md) for CI, release and versioning requirements.
+Container smokes run inside the devcontainer via Docker-in-Docker (`./scripts/check.sh --smoke` builds `companion:ci` and runs `scripts/docker_smoke.sh` + `scripts/demo_smoke.sh`, like CI's docker job); where Docker-in-Docker is unavailable (an unprivileged/restricted container) they are CI-only — say so rather than stubbing them.
 
 - **Base check before pushing or opening a PR:** `git fetch`, then `git diff --stat origin/main...HEAD` must list only the files this change intends. Done when the diff is exactly that. If `main` has moved since branching, rebase (or cherry-pick) only this change's commits onto `origin/main` first — a branch started from another feature branch or a stale `main` otherwise carries unrelated commits into the PR. Resolve changelog conflicts by keeping released sections released and putting the new entry under a fresh `## Unreleased`.
 - **Stale editable metadata:** `scripts/check_env.sh` checks the installed distribution against `pyproject.toml` (`--fix` reinstalls this worktree's metadata and clears a shadowing `src/*.egg-info`); run it before trusting a `test_version_is_the_same_everywhere` failure after a base switch. CI installs fresh and is unaffected.

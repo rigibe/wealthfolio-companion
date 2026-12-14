@@ -32,6 +32,16 @@ updates:
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
+  # The demo's Wealthfolio pin (deploy/demo/docker-compose.yml, version + digest): proposed like the
+  # base image, but merged deliberately - a bump replaces tag and digest together and must pass
+  # scripts/demo_smoke.sh (docs/DEMO.md).
+  - package-ecosystem: "docker"
+    directory: "/deploy/demo"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

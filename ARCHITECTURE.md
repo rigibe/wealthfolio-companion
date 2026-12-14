@@ -67,6 +67,7 @@ Important modules include:
 | logos.py / spending.py / xray_addon.py | The remaining optional services: logos, spending tracker, fund lists for the X-Ray addon |
 | history.py / reset.py / audit.py / repair.py / duplicates.py | Opening positions and money from before the bank history, starting a broker over, read-only account checks, repairs, duplicate finder |
 | updates.py / provenance.py | New-release notice; offline verification of release provenance |
+| demo.py | One-shot `demo-init` for the isolated ETF demo (#37): env-gated (`COMPANION_DEMO`), sets demo credentials only where absent and seeds the fabricated demo portfolio through the Wealthfolio REST API |
 | web/routes/ | UI endpoints, grouped by functional area |
 
 ## Sync lifecycle
